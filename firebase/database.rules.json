@@ -9,7 +9,7 @@
 
     "space": {
       // 통째로 쓰는 것은 두 때뿐이다. 비어 있을 때 새로 만들기, 연결된 기기가 모두 지우기.
-      // 공간은 하나뿐이라, 두 사람이 연결한 뒤에는 다른 사람이 아무것도 저장할 수 없다.
+      // 공간은 하나뿐이라, 한 번 만들면 초대받지 않은 사람은 아무것도 저장할 수 없다.
       ".write": "auth != null && (data.exists() ? !newData.exists() && data.child('live/devices/' + auth.uid).exists() : newData.child('live/devices/' + auth.uid).exists())",
 
       "id": {
