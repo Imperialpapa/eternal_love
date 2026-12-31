@@ -38,6 +38,7 @@ const config: Config = {
           50: "#FAF9F7",
           100: "#F3F0EC",
           200: "#E6E0D8",
+          300: "#CDC4BA",
           400: "#A89F95",
           500: "#847A70",
           600: "#62584F",
@@ -65,7 +66,14 @@ const config: Config = {
           "serif",
         ],
       },
+      spacing: {
+        4.5: "1.125rem",
+      },
+      backdropBlur: {
+        xs: "2px",
+      },
       boxShadow: {
+        xs: "0 1px 2px rgba(48, 42, 37, 0.05)",
         soft: "0 4px 24px -4px rgba(48, 42, 37, 0.06), 0 1px 3px rgba(48, 42, 37, 0.04)",
         card: "0 2px 14px -2px rgba(212, 66, 92, 0.07), 0 1px 2px rgba(48, 42, 37, 0.04)",
         float: "0 14px 40px -10px rgba(48, 42, 37, 0.14)",

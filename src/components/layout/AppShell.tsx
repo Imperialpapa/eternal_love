@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertTriangle,
   Bell,
   CalendarDays,
   CheckCheck,
@@ -11,7 +12,6 @@ import {
   Heart,
   Home,
   Images,
-  Link2,
   MapPin,
   MessageCircleHeart,
   Repeat2,
@@ -23,6 +23,7 @@ import {
 import { useAppStore } from "@/lib/store";
 import { cn, getDaysTogether } from "@/lib/utils";
 import { CoupleConnectModal } from "@/components/couple/CoupleConnectModal";
+import { Onboarding } from "@/components/onboarding/Onboarding";
 
 const NAV_ITEMS = [
   { href: "/", label: "홈", shortLabel: "홈", icon: Home },
@@ -44,13 +45,63 @@ const MOBILE_TABS = [
   { href: "/future", label: "미래", icon: Sparkles },
 ];
 
+function Splash() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center" role="status">
+      <Heart className="h-10 w-10 animate-pulse fill-rosewood-400 text-rosewood-400" />
+      <span className="sr-only">불러오는 중</span>
+    </div>
+  );
+}
+
+function LoadFailed() {
+  const { retryLoad, startOver } = useAppStore();
+  const handleStartOver = async () => {
+    if (
+      !window.confirm(
+        "저장된 기록을 모두 지우고 처음부터 시작할까요?\n지운 기록은 되돌릴 수 없어요."
+      )
+    ) {
+      return;
+    }
+    try {
+      await startOver();
+    } catch {
+      window.alert("기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.");
+    }
+  };
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-4 px-6 text-center">
+      <AlertTriangle className="h-10 w-10 text-amber-600" />
+      <h1 className="text-lg font-bold text-warmgray-900">
+        저장된 기록을 불러오지 못했어요
+      </h1>
+      <p className="text-sm leading-relaxed text-warmgray-600">
+        기록은 지우지 않고 그대로 두었어요. 다시 시도하거나 앱을 완전히 닫았다가
+        열어 주세요.
+      </p>
+      <button onClick={retryLoad} className="btn-primary">
+        다시 시도
+      </button>
+      <button
+        onClick={handleStartOver}
+        className="text-xs text-warmgray-500 underline"
+      >
+        기록을 지우고 처음부터 시작
+      </button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
+    phase,
+    revision,
+    saveFailed,
     state,
     currentUser,
     partnerUser,
-    supabaseEnabled,
     unreadNotificationsCount,
     switchActiveUser,
     markNotificationRead,
@@ -58,7 +109,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useAppStore();
 
   const [notiOpen, setNotiOpen] = useState(false);
-  const [connectOpen, setConnectOpen] = useState(false);
+  const [coupleInfoOpen, setCoupleInfoOpen] = useState(false);
+
+  if (phase === "loading") return <Splash />;
+  if (phase === "failed") return <LoadFailed />;
+  if (phase === "onboarding") return <Onboarding />;
 
   const daysTogether = getDaysTogether(state.couple.startedAt);
   const myNotifications = state.notifications.filter(
@@ -111,16 +166,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {state.couple.coupleName}
             </p>
             <div className="mt-2 flex items-center justify-between text-[11px] text-warmgray-500">
-              <span>
-                {state.couple.status === "active"
-                  ? "초대 코드로 안전하게 연결됨"
-                  : "연결 대기 중"}
-              </span>
+              <span>이 기기에만 저장</span>
               <button
-                onClick={() => setConnectOpen(true)}
+                onClick={() => setCoupleInfoOpen(true)}
                 className="font-semibold text-rosewood-600 hover:underline"
               >
-                초대 관리
+                공간 정보
               </button>
             </div>
           </div>
@@ -177,26 +228,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <Repeat2 className="h-4 w-4 text-rosewood-500 shrink-0" />
           </button>
-
-          <div className="flex items-center justify-between px-1 text-[11px] text-warmgray-400">
-            <span className="flex items-center gap-1.5">
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  supabaseEnabled ? "bg-emerald-500" : "bg-amber-400"
-                )}
-              />
-              {supabaseEnabled ? "Supabase 실시간 연결" : "로컬 체험 모드"}
-            </span>
-            <span>PWA Ready</span>
-          </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-72 flex flex-col min-h-screen">
         {/* Top Utility Header */}
-        <header className="sticky top-0 z-20 border-b border-cream-200/80 bg-cream-50/85 backdrop-blur-lg">
+        <header className="sticky top-0 z-20 border-b border-cream-200/80 bg-cream-50/85 pt-[env(safe-area-inset-top)] backdrop-blur-lg">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
             {/* Mobile Brand */}
             <div className="flex items-center gap-2.5 lg:hidden">
@@ -238,11 +276,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               <button
-                onClick={() => setConnectOpen(true)}
+                onClick={() => setCoupleInfoOpen(true)}
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-3 py-1.5 text-xs font-medium text-warmgray-700 transition hover:bg-cream-100"
               >
-                <Link2 className="h-3.5 w-3.5 text-rosewood-500" />
-                <span>초대 코드</span>
+                <Heart className="h-3.5 w-3.5 text-rosewood-500" />
+                <span>공간 정보</span>
               </button>
 
               <Link
@@ -277,14 +315,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Page Container */}
-        <main className="flex-1 mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+        {saveFailed && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-warmgray-800"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <p>
+              방금 바꾼 내용을 저장하지 못했어요. 앱을 닫으면 사라질 수 있으니{" "}
+              <Link href="/settings" className="font-semibold underline">
+                설정에서 백업
+              </Link>
+              을 내려받고 휴대폰 저장 공간을 확인해 주세요.
+            </p>
+          </div>
+        )}
+
+        {/* 시점이나 기록이 통째로 바뀌면 양식에 이전 사람의 값이 남지 않도록 새로 그린다. */}
+        <main
+          key={`${currentUser.id}:${revision}`}
+          className="flex-1 mx-auto w-full max-w-6xl px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-10"
+        >
           {children}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-cream-200 bg-white/95 backdrop-blur-lg px-2 py-1.5">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-cream-200 bg-white/95 backdrop-blur-lg px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
         <div className="grid grid-cols-6 gap-1">
           {MOBILE_TABS.map((item) => {
             const Icon = item.icon;
@@ -332,6 +389,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
                 <button
                   onClick={() => setNotiOpen(false)}
+                  aria-label="닫기"
                   className="rounded-xl p-1.5 text-warmgray-500 hover:bg-cream-100"
                 >
                   <X className="h-4.5 w-4.5" />
@@ -377,9 +435,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Couple Invite / Connection Modal */}
-      {connectOpen && (
-        <CoupleConnectModal onClose={() => setConnectOpen(false)} />
+      {coupleInfoOpen && (
+        <CoupleConnectModal onClose={() => setCoupleInfoOpen(false)} />
       )}
     </div>
   );

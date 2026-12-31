@@ -23,6 +23,9 @@
       ),
       #fdfbf8;
     min-height: 100vh;
+    /* 한글을 단어 중간에서 끊지 않는다. 긴 주소처럼 넘치는 것만 끊는다. */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -45,6 +48,15 @@
 
   .pill-badge {
     @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium;
+  }
+}
+
+/* iOS는 글자가 16px보다 작은 입력창을 누르면 화면을 확대한다. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 

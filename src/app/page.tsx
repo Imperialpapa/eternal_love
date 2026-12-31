@@ -17,6 +17,7 @@ import {
   Unlock,
   Wallet,
 } from "lucide-react";
+import { EmptyHint } from "@/components/ui/EmptyHint";
 import { useAppStore } from "@/lib/store";
 import {
   MOOD_META,
@@ -28,6 +29,7 @@ import {
   formatShortDate,
   getDaysTogether,
   getTodayStr,
+  getUpcomingEvents,
 } from "@/lib/utils";
 import type { MoodType } from "@/types/domain";
 
@@ -88,14 +90,10 @@ export default function HomePage() {
 
   // Upcoming visible events
   const upcomingEvents = useMemo(() => {
-    return state.events
-      .filter(
-        (e) =>
-          e.startDate >= today &&
-          (e.visibility === "shared" || e.ownerId === currentUser.id)
-      )
-      .sort((a, b) => a.startDate.localeCompare(b.startDate))
-      .slice(0, 4);
+    const visible = state.events.filter(
+      (e) => e.visibility === "shared" || e.ownerId === currentUser.id
+    );
+    return getUpcomingEvents(visible, today).slice(0, 4);
   }, [state.events, today, currentUser.id]);
 
   // Visible memories & "작년 오늘" time travel
@@ -109,10 +107,8 @@ export default function HomePage() {
 
   const timeTravelMemory = useMemo(() => {
     const mmdd = today.slice(5);
-    return (
-      visibleMemories.find(
-        (m) => m.date.slice(5) === mmdd && m.date.slice(0, 4) !== today.slice(0, 4)
-      ) ?? visibleMemories[visibleMemories.length - 1]
+    return visibleMemories.find(
+      (m) => m.date.slice(5) === mmdd && m.date.slice(0, 4) !== today.slice(0, 4)
     );
   }, [visibleMemories, today]);
 
@@ -483,7 +479,7 @@ export default function HomePage() {
                 예정된 일정이 없습니다.
               </p>
             ) : (
-              upcomingEvents.map((ev) => (
+              upcomingEvents.map(({ event: ev, date }) => (
                 <Link
                   key={ev.id}
                   href="/calendar"
@@ -498,7 +494,7 @@ export default function HomePage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-warmgray-500">
-                        {formatShortDate(ev.startDate)}
+                        {formatShortDate(date)}
                         {!ev.allDay && ` · ${ev.startTime}`}
                       </span>
                       <span
@@ -578,6 +574,9 @@ export default function HomePage() {
 
           {/* Recent Memory Grid */}
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {visibleMemories.length === 0 && (
+              <EmptyHint>아직 기록한 추억이 없어요. 첫 추억을 남겨 보세요.</EmptyHint>
+            )}
             {visibleMemories.slice(0, 2).map((mem) => (
               <Link
                 key={mem.id}

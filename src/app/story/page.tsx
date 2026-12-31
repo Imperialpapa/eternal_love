@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { Suspense, useMemo, useRef, useState } from "react";
 import {
   CalendarHeart,
   Heart,
@@ -15,7 +15,11 @@ import {
   Trash2,
   Unlock,
 } from "lucide-react";
+import { EmptyHint } from "@/components/ui/EmptyHint";
+import { confirmDelete } from "@/lib/browser";
+import { readPhoto } from "@/lib/photo";
 import { useAppStore } from "@/lib/store";
+import { useTab } from "@/lib/use-tab";
 import {
   MOOD_META,
   cn,
@@ -26,7 +30,14 @@ import {
 } from "@/lib/utils";
 import type { MoodType, Visibility } from "@/types/domain";
 
-type StoryTab = "questions" | "mood" | "gratitude" | "anniversaries" | "chat";
+const STORY_TABS = [
+  "questions",
+  "mood",
+  "gratitude",
+  "anniversaries",
+  "chat",
+] as const;
+type StoryTab = (typeof STORY_TABS)[number];
 
 const STICKERS = [
   "🥰 보고 싶어!",
@@ -47,6 +58,14 @@ const MOOD_LIST: MoodType[] = [
 ];
 
 export default function StoryPage() {
+  return (
+    <Suspense>
+      <StoryContent />
+    </Suspense>
+  );
+}
+
+function StoryContent() {
   const {
     state,
     currentUser,
@@ -60,7 +79,7 @@ export default function StoryPage() {
     sendMessage,
   } = useAppStore();
 
-  const [tab, setTab] = useState<StoryTab>("questions");
+  const [tab, setTab] = useTab(STORY_TABS);
 
   // Question answer inputs keyed by questionId
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
@@ -69,7 +88,9 @@ export default function StoryPage() {
   const today = getTodayStr();
   const [mood, setMood] = useState<MoodType>("happy");
   const [moodMessage, setMoodMessage] = useState("");
-  const [moodVisibility, setMoodVisibility] = useState<Visibility>("shared");
+  const [moodVisibility, setMoodVisibility] = useState<Visibility>(
+    currentUser.defaultVisibility
+  );
 
   // Gratitude form
   const [gratitudeDraft, setGratitudeDraft] = useState("");
@@ -83,7 +104,15 @@ export default function StoryPage() {
   // Chat form
   const [chatText, setChatText] = useState("");
   const [showStickers, setShowStickers] = useState(false);
+  const [chatError, setChatError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+
+  const send = (...args: Parameters<typeof sendMessage>) => {
+    sendMessage(...args);
+    // 목록이 아래에서 위로 쌓이는 배치(flex-col-reverse)라 0이 맨 아래다.
+    chatListRef.current?.scrollTo({ top: 0 });
+  };
 
   const autoAnniversaries = useMemo(
     () => computeAutoAnniversaries(state.couple.startedAt),
@@ -98,23 +127,28 @@ export default function StoryPage() {
     [state.moods, currentUser.id]
   );
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        sendMessage("사진을 공유했어요", "image", reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = "";
+    if (!file) return;
+    try {
+      send("사진을 공유했어요", "image", await readPhoto(file));
+      setChatError(false);
+    } catch {
+      setChatError(true);
+    }
   };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div
+        className={cn(
+          "flex-col sm:flex-row sm:items-end sm:justify-between gap-3",
+          // 휴대폰에서는 대화 창이 한 화면에 들어오도록 제목을 숨긴다.
+          tab === "chat" ? "hidden sm:flex" : "flex"
+        )}
+      >
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-rosewood-500">
             Intimacy · 우리 이야기
@@ -255,9 +289,9 @@ export default function StoryPage() {
                           {myAns.content}
                         </p>
                         <p className="mt-2 text-xs text-rosewood-600">
-                          💡 사이드바 하단의 <strong>파트너 시점 전환</strong>을 눌러{" "}
-                          {partnerUser.nickname}님으로 답변하면 바로 공개되는
-                          흐름을 체험할 수 있어요!
+                          💡 <strong>시점 전환</strong> 버튼을 눌러{" "}
+                          {partnerUser.nickname}님으로 답변하면 서로의 답변이
+                          공개돼요.
                         </p>
                       </div>
                     ) : (
@@ -381,6 +415,9 @@ export default function StoryPage() {
             <h2 className="text-base font-bold text-warmgray-900">
               날짜별 기분 타임라인
             </h2>
+            {visibleMoods.length === 0 && (
+              <EmptyHint>아직 남긴 기분이 없어요.</EmptyHint>
+            )}
             {visibleMoods.map((entry) => {
               const author =
                 state.users.find((u) => u.id === entry.userId) ?? currentUser;
@@ -457,6 +494,9 @@ export default function StoryPage() {
           </form>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {state.gratitudes.length === 0 && (
+              <EmptyHint>아직 감사 일기가 없어요.</EmptyHint>
+            )}
             {state.gratitudes.map((g) => {
               const author =
                 state.users.find((u) => u.id === g.authorId) ?? currentUser;
@@ -572,7 +612,9 @@ export default function StoryPage() {
                             : `D+${Math.abs(dDay)}`}
                         </span>
                         <button
-                          onClick={() => deleteAnniversary(item.id)}
+                          onClick={() =>
+                            confirmDelete(item.title) && deleteAnniversary(item.id)
+                          }
                           className="rounded-lg p-1.5 text-warmgray-400 hover:bg-rosewood-50 hover:text-rosewood-600"
                           title="삭제"
                         >
@@ -648,7 +690,7 @@ export default function StoryPage() {
                 onChange={(e) => setAnnivRecurring(e.target.checked)}
                 className="rounded border-cream-300 text-rosewood-500"
               />
-              매년 반복 알림 받기
+              매년 반복
             </label>
             <button type="submit" className="btn-primary w-full">
               <Plus className="h-4 w-4" /> 기념일 등록
@@ -659,7 +701,7 @@ export default function StoryPage() {
 
       {/* TAB 5: 커플 채팅 */}
       {tab === "chat" && (
-        <div className="card-surface overflow-hidden flex flex-col h-[600px]">
+        <div className="card-surface overflow-hidden flex flex-col h-[max(22rem,calc(100dvh-22rem))] lg:h-[600px]">
           <div className="flex items-center justify-between border-b border-cream-200 px-5 py-3.5 bg-cream-50/70">
             <div className="flex items-center gap-2.5">
               <span
@@ -673,13 +715,20 @@ export default function StoryPage() {
                   {partnerUser.nickname}님과의 사적인 대화
                 </p>
                 <p className="text-[11px] text-sage-600">
-                  두 사람만 접근 가능한 암호화 채널
+                  이 기기에만 저장되는 대화예요
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-cream-50/30">
+          <div
+            ref={chatListRef}
+            className="flex flex-1 flex-col-reverse overflow-y-auto bg-cream-50/30"
+          >
+            <div className="space-y-3 p-5">
+            {state.messages.length === 0 && (
+              <EmptyHint>첫 메시지를 보내 보세요.</EmptyHint>
+            )}
             {state.messages.map((msg) => {
               const isMine = msg.senderId === currentUser.id;
               const sender =
@@ -722,7 +771,14 @@ export default function StoryPage() {
                 </div>
               );
             })}
+            </div>
           </div>
+
+          {chatError && (
+            <p role="alert" className="bg-rosewood-50 px-4 py-2 text-xs text-rosewood-700">
+              이 사진은 열 수 없는 형식이에요. JPG나 PNG 사진을 골라 주세요.
+            </p>
+          )}
 
           {/* Sticker Tray */}
           {showStickers && (
@@ -732,7 +788,7 @@ export default function StoryPage() {
                   key={s}
                   type="button"
                   onClick={() => {
-                    sendMessage(s, "sticker");
+                    send(s, "sticker");
                     setShowStickers(false);
                   }}
                   className="rounded-full border border-rosewood-200 bg-white px-3 py-1.5 text-xs font-medium text-warmgray-800 hover:bg-rosewood-50"
@@ -747,7 +803,7 @@ export default function StoryPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              sendMessage(chatText, "text");
+              send(chatText, "text");
               setChatText("");
             }}
             className="border-t border-cream-200 bg-white p-3 flex items-center gap-2"
@@ -763,7 +819,7 @@ export default function StoryPage() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="rounded-xl p-2.5 text-warmgray-500 hover:bg-cream-100"
-              title="사진 첨부"
+              aria-label="사진 첨부"
             >
               <ImagePlus className="h-5 w-5" />
             </button>
@@ -771,7 +827,7 @@ export default function StoryPage() {
               type="button"
               onClick={() => setShowStickers((v) => !v)}
               className="rounded-xl p-2.5 text-warmgray-500 hover:bg-cream-100"
-              title="이모티콘 스티커"
+              aria-label="이모티콘 스티커"
             >
               <Smile className="h-5 w-5" />
             </button>
@@ -782,7 +838,11 @@ export default function StoryPage() {
               placeholder={`${partnerUser.nickname}님에게 메시지 보내기...`}
               className="input-field"
             />
-            <button type="submit" className="btn-primary shrink-0">
+            <button
+              type="submit"
+              aria-label="보내기"
+              className="btn-primary shrink-0"
+            >
               <Send className="h-4 w-4" />
             </button>
           </form>

@@ -14,8 +14,15 @@ import {
   Target,
   Trash2,
 } from "lucide-react";
+import { EmptyHint } from "@/components/ui/EmptyHint";
+import {
+  buildLocalSuggestion,
+  type AssistantRequest,
+  type AssistantResult,
+} from "@/lib/assistant";
+import { HAS_SERVER, confirmDelete } from "@/lib/browser";
 import { useAppStore } from "@/lib/store";
-import { cn, getTodayStr } from "@/lib/utils";
+import { cn, getTodayStr, getUpcomingEvents } from "@/lib/utils";
 import type { BucketCategory, BucketStatus } from "@/types/domain";
 
 const STATUS_META: Record<
@@ -36,12 +43,21 @@ const CAT_LABELS: Record<BucketCategory, string> = {
   milestone: "마일스톤",
 };
 
-type AiAction =
-  | "free_time"
-  | "anniversary_message"
-  | "trip_plan"
-  | "bucket_analysis"
-  | "monthly_summary";
+type AiAction = AssistantRequest["action"];
+
+async function requestSuggestion(
+  payload: AssistantRequest
+): Promise<AssistantResult> {
+  if (!HAS_SERVER) return buildLocalSuggestion(payload);
+  const res = await fetch("/api/ai/assistant/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "AI 요청 실패");
+  return data;
+}
 
 export default function FuturePage() {
   const {
@@ -61,11 +77,7 @@ export default function FuturePage() {
 
   // AI Assistant state
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiResult, setAiResult] = useState<{
-    title: string;
-    content: string;
-    mode: string;
-  } | null>(null);
+  const [aiResult, setAiResult] = useState<AssistantResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
   const avgProgress = useMemo(() => {
@@ -93,18 +105,24 @@ export default function FuturePage() {
     try {
       const consent = currentUser.aiConsent;
       // 설계서 8장: 선택 동의한 데이터 범위만 최소화하여 서버로 전송
-      const payload = {
+      const payload: AssistantRequest = {
         action,
         coupleName: state.couple.coupleName,
         startedAt: state.couple.startedAt,
         consent,
         events: consent.schedule
-          ? state.events.map((e) => ({
-              title: e.title,
-              startDate: e.startDate,
-              startTime: e.startTime,
-              endTime: e.endTime,
-              scope: e.scope,
+          ? getUpcomingEvents(
+              state.events.filter(
+                (e) =>
+                  e.visibility === "shared" || e.ownerId === currentUser.id
+              ),
+              getTodayStr()
+            ).map(({ event, date }) => ({
+              title: event.title,
+              startDate: date,
+              startTime: event.startTime,
+              endTime: event.endTime,
+              scope: event.scope,
             }))
           : [],
         memories: consent.memories
@@ -125,6 +143,7 @@ export default function FuturePage() {
           : [],
         bucketLists: state.bucketLists.map((b) => ({
           title: b.title,
+          category: b.category,
           status: b.status,
           progress: b.progress,
           targetDate: b.targetDate,
@@ -136,14 +155,7 @@ export default function FuturePage() {
         })),
       };
 
-      const res = await fetch("/api/ai/assistant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "AI 요청 실패");
-      setAiResult(data);
+      setAiResult(await requestSuggestion(payload));
     } catch (err) {
       setAiError(
         err instanceof Error ? err.message : "AI 분석 중 오류가 발생했습니다."
@@ -160,7 +172,7 @@ export default function FuturePage() {
           Our Future & AI Assistant · 우리의 미래
         </p>
         <h1 className="mt-1 font-serif text-2xl font-bold text-warmgray-900">
-          함께 그리는 버킷리스트와 개인정보 보호 기반 AI 커플 어시스턴트
+          함께 그리는 버킷리스트와 커플 어시스턴트
         </h1>
       </div>
 
@@ -194,6 +206,9 @@ export default function FuturePage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Bucket list cards */}
           <div className="lg:col-span-7 space-y-3">
+            {state.bucketLists.length === 0 && (
+              <EmptyHint>아직 등록한 목표가 없어요.</EmptyHint>
+            )}
             {state.bucketLists.map((item) => (
               <div key={item.id} className="card-surface p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -214,8 +229,11 @@ export default function FuturePage() {
                     </span>
                   </div>
                   <button
-                    onClick={() => deleteBucketItem(item.id)}
-                    className="text-warmgray-400 hover:text-rosewood-600"
+                    onClick={() =>
+                      confirmDelete(item.title) && deleteBucketItem(item.id)
+                    }
+                    aria-label={`${item.title} 삭제`}
+                    className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -396,8 +414,9 @@ export default function FuturePage() {
                 AI 커플 어시스턴트
               </h2>
               <p className="text-xs text-warmgray-600">
-                선택 동의한 데이터만 최소한으로 분석하여 두 사람에게 꼭 맞는
-                제안을 드립니다.
+                {HAS_SERVER
+                  ? "선택 동의한 데이터만 최소한으로 분석하여 두 사람에게 꼭 맞는 제안을 드립니다."
+                  : "아직 AI에 연결되지 않아, 이 기기의 기록을 정해진 틀에 넣어 제안해요. 기록은 밖으로 보내지 않아요."}
               </p>
             </div>
           </div>

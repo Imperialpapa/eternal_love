@@ -13,6 +13,7 @@ import {
   Trash2,
   Utensils,
 } from "lucide-react";
+import { confirmDelete } from "@/lib/browser";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { PlaceCategory, PlaceStatus } from "@/types/domain";
@@ -170,8 +171,7 @@ export default function PlacesPage() {
         <section className="lg:col-span-7 space-y-3">
           {filteredPlaces.length === 0 ? (
             <div className="card-surface p-10 text-center text-sm text-warmgray-400">
-              조건에 맞는 장소가 없습니다. 오른쪽에서 새로운 장소를 제안해
-              보세요!
+              조건에 맞는 장소가 없습니다. 새로운 장소를 제안해 보세요!
             </div>
           ) : (
             filteredPlaces.map((place) => {
@@ -219,9 +219,10 @@ export default function PlacesPage() {
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        deletePlace(place.id);
+                        if (confirmDelete(place.name)) deletePlace(place.id);
                       }}
-                      className="text-warmgray-400 hover:text-rosewood-600"
+                      aria-label={`${place.name} 삭제`}
+                      className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -272,7 +273,7 @@ export default function PlacesPage() {
                     )}
                     {place.status === "proposed" && !canApprove && (
                       <span className="text-[11px] text-amber-700">
-                        상대방 확인 대기 중 (파트너 시점 전환으로 승인해 보세요)
+                        상대방 확인 대기 중 (시점 전환 버튼으로 승인할 수 있어요)
                       </span>
                     )}
                     {place.status === "wishlist" && (
@@ -360,7 +361,7 @@ export default function PlacesPage() {
             <div className="px-5 py-3.5 border-b border-cream-200 flex items-center justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-rosewood-500">
-                  위치 지도 미리보기
+                  지역 지도 미리보기
                 </p>
                 <p className="text-sm font-bold text-warmgray-900 truncate">
                   {activePlace?.name ?? "장소를 선택해 주세요"}
@@ -368,12 +369,12 @@ export default function PlacesPage() {
               </div>
               {activePlace && (
                 <a
-                  href={`https://www.openstreetmap.org/?mlat=${activePlace.lat}&mlon=${activePlace.lng}#map=16/${activePlace.lat}/${activePlace.lng}`}
+                  href={`https://map.kakao.com/?q=${encodeURIComponent(activePlace.name)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="text-xs font-semibold text-rosewood-600 hover:underline shrink-0"
                 >
-                  큰 지도 ↗
+                  카카오맵에서 찾기 ↗
                 </a>
               )}
             </div>
@@ -429,7 +430,7 @@ export default function PlacesPage() {
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  지역 빠른 좌표
+                  지도에 표시할 지역
                 </label>
                 <select
                   onChange={(e) => {

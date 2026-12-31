@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { Suspense, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   Clock,
@@ -18,13 +18,27 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { EmptyHint } from "@/components/ui/EmptyHint";
+import { PhotoStrip } from "@/components/ui/PhotoStrip";
+import { confirmDelete, saveFile } from "@/lib/browser";
+import { readPhotos } from "@/lib/photo";
 import { useAppStore } from "@/lib/store";
+import { useTab } from "@/lib/use-tab";
 import { MOOD_META, cn, formatKRW, getTodayStr } from "@/lib/utils";
 import type { CultureKind, MoodType, Visibility } from "@/types/domain";
 
-type ArchiveTab = "timeline" | "timetravel" | "culture" | "trips";
+const ARCHIVE_TABS = ["timeline", "timetravel", "culture", "trips"] as const;
+type ArchiveTab = (typeof ARCHIVE_TABS)[number];
 
 export default function MemoriesPage() {
+  return (
+    <Suspense>
+      <MemoriesContent />
+    </Suspense>
+  );
+}
+
+function MemoriesContent() {
   const {
     state,
     currentUser,
@@ -35,7 +49,7 @@ export default function MemoriesPage() {
   } = useAppStore();
 
   const today = getTodayStr();
-  const [tab, setTab] = useState<ArchiveTab>("timeline");
+  const [tab, setTab] = useTab(ARCHIVE_TABS);
   const [query, setQuery] = useState("");
   const [emotionFilter, setEmotionFilter] = useState<"all" | MoodType>("all");
   const [showAddMemory, setShowAddMemory] = useState(false);
@@ -47,8 +61,12 @@ export default function MemoriesPage() {
   const [emotion, setEmotion] = useState<MoodType>("happy");
   const [locationName, setLocationName] = useState("");
   const [tagsInput, setTagsInput] = useState("");
-  const [visibility, setVisibility] = useState<Visibility>("shared");
+  const [visibility, setVisibility] = useState<Visibility>(
+    currentUser.defaultVisibility
+  );
   const [photos, setPhotos] = useState<string[]>([]);
+  const [readingPhotos, setReadingPhotos] = useState(false);
+  const [failedPhotos, setFailedPhotos] = useState(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Culture / Trip form
@@ -101,17 +119,15 @@ export default function MemoriesPage() {
     );
   }, [visibleMemories, today]);
 
-  const handlePhotoFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          setPhotos((prev) => [...prev, reader.result as string]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    e.target.value = "";
+    if (files.length === 0) return;
+    setReadingPhotos(true);
+    const result = await readPhotos(files);
+    setPhotos((prev) => [...prev, ...result.photos]);
+    setFailedPhotos(result.failed);
+    setReadingPhotos(false);
   };
 
   const handleSaveMemory = (e: React.FormEvent) => {
@@ -135,6 +151,7 @@ export default function MemoriesPage() {
     setLocationName("");
     setTagsInput("");
     setPhotos([]);
+    setFailedPhotos(0);
     setShowAddMemory(false);
   };
 
@@ -146,15 +163,11 @@ export default function MemoriesPage() {
       memories: visibleMemories,
       cultureLogs: state.cultureLogs,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "our-days-yearbook.json";
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveFile(
+      "our-days-yearbook.json",
+      "application/json",
+      JSON.stringify(payload, null, 2)
+    );
   };
 
   return (
@@ -258,6 +271,13 @@ export default function MemoriesPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredMemories.length === 0 && (
+              <EmptyHint>
+                {visibleMemories.length === 0
+                  ? "아직 기록한 추억이 없어요. 첫 추억을 남겨 보세요."
+                  : "조건에 맞는 추억이 없어요."}
+              </EmptyHint>
+            )}
             {filteredMemories.map((mem) => {
               const author =
                 state.users.find((u) => u.id === mem.authorId) ?? currentUser;
@@ -266,14 +286,8 @@ export default function MemoriesPage() {
                   key={mem.id}
                   className="card-surface overflow-hidden flex flex-col"
                 >
-                  {mem.photos[0] ? (
-                    <div className="aspect-[16/10] bg-cream-100 overflow-hidden">
-                      <img
-                        src={mem.photos[0]}
-                        alt={mem.title}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
+                  {mem.photos.length > 0 ? (
+                    <PhotoStrip photos={mem.photos} alt={mem.title} />
                   ) : (
                     <div className="aspect-[16/10] bg-gradient-to-br from-rosewood-50 to-cream-100 flex items-center justify-center text-4xl">
                       {MOOD_META[mem.emotion].emoji}
@@ -313,9 +327,11 @@ export default function MemoriesPage() {
                             {author.avatarEmoji} {author.nickname}
                           </span>
                           <button
-                            onClick={() => deleteMemory(mem.id)}
-                            className="text-warmgray-400 hover:text-rosewood-600"
-                            title="삭제"
+                            onClick={() =>
+                              confirmDelete(mem.title) && deleteMemory(mem.id)
+                            }
+                            className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
+                            aria-label={`${mem.title} 삭제`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -450,6 +466,9 @@ export default function MemoriesPage() {
       {(tab === "culture" || tab === "trips") && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-3">
+            {!state.cultureLogs.some((c) => (c.kind === "trip") === (tab === "trips")) && (
+              <EmptyHint>아직 기록이 없어요.</EmptyHint>
+            )}
             {state.cultureLogs
               .filter((c) =>
                 tab === "trips" ? c.kind === "trip" : c.kind !== "trip"
@@ -487,8 +506,11 @@ export default function MemoriesPage() {
                         ))}
                       </span>
                       <button
-                        onClick={() => deleteCultureLog(item.id)}
-                        className="text-warmgray-400 hover:text-rosewood-600"
+                        onClick={() =>
+                          confirmDelete(item.title) && deleteCultureLog(item.id)
+                        }
+                        aria-label={`${item.title} 삭제`}
+                        className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -599,6 +621,7 @@ export default function MemoriesPage() {
                 </label>
                 <input
                   type="date"
+                  required
                   value={cultureDate}
                   onChange={(e) => setCultureDate(e.target.value)}
                   className="input-field mt-1"
@@ -688,7 +711,7 @@ export default function MemoriesPage() {
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                사진 첨부 (Supabase Storage / 로컬 미리보기)
+                사진 첨부
               </label>
               <input
                 ref={fileRef}
@@ -704,8 +727,16 @@ export default function MemoriesPage() {
                 className="mt-1.5 w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-cream-300 bg-cream-50/70 py-5 text-xs font-semibold text-warmgray-600 hover:border-rosewood-300 hover:bg-rosewood-50/30"
               >
                 <ImagePlus className="h-5 w-5 text-rosewood-500" />
-                사진 선택하기 ({photos.length}장 선택됨)
+                {readingPhotos
+                  ? "사진을 불러오는 중..."
+                  : `사진 선택하기 (${photos.length}장 선택됨)`}
               </button>
+              {failedPhotos > 0 && (
+                <p role="alert" className="mt-2 text-xs text-rosewood-700">
+                  사진 {failedPhotos}장은 열 수 없는 형식이라 넣지 못했어요. JPG나
+                  PNG 사진을 골라 주세요.
+                </p>
+              )}
               {photos.length > 0 && (
                 <div className="mt-2 flex gap-2 overflow-x-auto">
                   {photos.map((src, i) => (
@@ -741,6 +772,7 @@ export default function MemoriesPage() {
                 </label>
                 <input
                   type="date"
+                  required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   className="input-field mt-1"
@@ -826,7 +858,11 @@ export default function MemoriesPage() {
               >
                 취소
               </button>
-              <button type="submit" className="btn-primary">
+              <button
+                type="submit"
+                disabled={readingPhotos}
+                className="btn-primary"
+              >
                 추억 저장
               </button>
             </div>

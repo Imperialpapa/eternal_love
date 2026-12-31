@@ -11,6 +11,8 @@ import {
   Trash2,
   Wallet,
 } from "lucide-react";
+import { EmptyHint } from "@/components/ui/EmptyHint";
+import { confirmDelete } from "@/lib/browser";
 import { useAppStore } from "@/lib/store";
 import { cn, computeSettlement, formatKRW, getTodayStr } from "@/lib/utils";
 import type { ExpenseCategory } from "@/types/domain";
@@ -172,7 +174,11 @@ export default function LivingPage() {
               </div>
               {settlement.transferAmount > 0 && (
                 <button
-                  onClick={settleAllExpenses}
+                  onClick={() =>
+                    window.confirm(
+                      "정산 대기 중인 지출을 모두 정산 완료로 바꿀까요?"
+                    ) && settleAllExpenses()
+                  }
                   className="mt-3 btn-primary text-xs py-2"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -185,6 +191,9 @@ export default function LivingPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Expense List */}
             <div className="lg:col-span-7 space-y-2.5">
+              {state.expenses.length === 0 && (
+                <EmptyHint>아직 기록한 지출이 없어요.</EmptyHint>
+              )}
               {state.expenses.map((exp) => {
                 const payer =
                   state.users.find((u) => u.id === exp.payerId) ?? currentUser;
@@ -228,8 +237,11 @@ export default function LivingPage() {
                           {exp.isSettled ? "정산 완료" : "정산 대기"}
                         </button>
                         <button
-                          onClick={() => deleteExpense(exp.id)}
-                          className="text-warmgray-400 hover:text-rosewood-600"
+                          onClick={() =>
+                            confirmDelete(exp.title) && deleteExpense(exp.id)
+                          }
+                          aria-label={`${exp.title} 삭제`}
+                          className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -355,6 +367,7 @@ export default function LivingPage() {
                   </label>
                   <input
                     type="date"
+                    required
                     value={expDate}
                     onChange={(e) => setExpDate(e.target.value)}
                     className="input-field mt-1"
@@ -386,6 +399,9 @@ export default function LivingPage() {
       {tab === "todos" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-2.5">
+            {state.todos.length === 0 && (
+              <EmptyHint>아직 등록한 할 일이 없어요.</EmptyHint>
+            )}
             {state.todos.map((todo) => {
               const assigneeLabel =
                 todo.assigneeId === "both"
@@ -424,8 +440,9 @@ export default function LivingPage() {
                     </div>
                   </button>
                   <button
-                    onClick={() => deleteTodo(todo.id)}
-                    className="text-warmgray-400 hover:text-rosewood-600"
+                    onClick={() => confirmDelete(todo.title) && deleteTodo(todo.id)}
+                    aria-label={`${todo.title} 삭제`}
+                    className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -504,6 +521,9 @@ export default function LivingPage() {
       {tab === "notes" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 h-fit">
+            {sortedNotes.length === 0 && (
+              <EmptyHint>아직 공동 메모가 없어요.</EmptyHint>
+            )}
             {sortedNotes.map((note) => {
               const author =
                 state.users.find((u) => u.id === note.authorId) ?? currentUser;
@@ -534,8 +554,11 @@ export default function LivingPage() {
                           <Pin className="h-3.5 w-3.5" />
                         </button>
                         <button
-                          onClick={() => deleteNote(note.id)}
-                          className="rounded-lg p-1 text-warmgray-400 hover:text-rosewood-600"
+                          onClick={() =>
+                            confirmDelete(note.title) && deleteNote(note.id)
+                          }
+                          aria-label={`${note.title} 삭제`}
+                          className="rounded-lg p-1.5 text-warmgray-400 hover:text-rosewood-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

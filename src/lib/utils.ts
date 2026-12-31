@@ -8,6 +8,7 @@ import {
   isAfter,
   isSameDay,
   parseISO,
+  subDays,
 } from "date-fns";
 import { ko } from "date-fns/locale";
 import type {
@@ -48,7 +49,14 @@ export function getDaysTogether(startedAt: string, refDate = new Date()): number
   return Math.max(1, diff);
 }
 
-/** 100일, 200일, 300일, 500일, 1000일 및 N주년 자동 계산 (설계서 4.1) */
+// 100일 단위로 500일까지, 700일, 1000일, 이후 500일 단위로 2만 일까지
+const DAY_MILESTONES = [
+  100, 200, 300, 400, 500, 700,
+  ...Array.from({ length: 39 }, (_, i) => 1000 + i * 500),
+];
+const MAX_ANNIVERSARY_YEAR = 60;
+
+/** 100일, 200일, 1000일 등 날짜 기념일과 N주년 자동 계산 (설계서 4.1) */
 export function computeAutoAnniversaries(
   startedAt: string,
   refDate = new Date()
@@ -56,8 +64,7 @@ export function computeAutoAnniversaries(
   const start = parseISO(startedAt);
   const items: (AnniversaryItem & { dDay: number })[] = [];
 
-  const dayMilestones = [100, 200, 300, 400, 500, 700, 1000, 1500, 2000];
-  for (const days of dayMilestones) {
+  for (const days of DAY_MILESTONES) {
     const milestoneDate = addDays(start, days - 1);
     const dDay = differenceInCalendarDays(milestoneDate, refDate);
     if (dDay >= -7 && dDay <= 400) {
@@ -73,7 +80,7 @@ export function computeAutoAnniversaries(
     }
   }
 
-  for (let year = 1; year <= 10; year++) {
+  for (let year = 1; year <= MAX_ANNIVERSARY_YEAR; year++) {
     const annivDate = addYears(start, year);
     const dDay = differenceInCalendarDays(annivDate, refDate);
     if (dDay >= -7 && dDay <= 400) {
@@ -117,6 +124,78 @@ export function getNextOccurrenceDDay(
     nextDate: format(target, "yyyy-MM-dd"),
     dDay: differenceInCalendarDays(target, refDate),
   };
+}
+
+/** 반복 규칙에 따라 그날 새로 시작하는 일정인지 (date는 첫 시작일 이후라고 가정) */
+function startsOn(ev: CalendarEvent, date: Date): boolean {
+  const first = parseISO(ev.startDate);
+  switch (ev.recurrence) {
+    case "none":
+      return isSameDay(date, first);
+    case "daily":
+      return true;
+    case "weekly":
+      return differenceInCalendarDays(date, first) % 7 === 0;
+    // 31일이나 2월 29일처럼 없는 날은 건너뛴다. (.ics로 내보낸 반복 규칙과 같은 방식)
+    case "monthly":
+      return date.getDate() === first.getDate();
+    case "yearly":
+      return (
+        date.getDate() === first.getDate() &&
+        date.getMonth() === first.getMonth()
+      );
+  }
+}
+
+/** 여러 날짜에 걸친 일정과 반복 일정을 포함해, 그날에 일정이 있는지 */
+export function eventOccursOn(ev: CalendarEvent, dayStr: string): boolean {
+  if (dayStr < ev.startDate) return false;
+  if (ev.recurrence === "none") return dayStr <= ev.endDate;
+
+  const day = parseISO(dayStr);
+  const first = parseISO(ev.startDate);
+  const extraDays = Math.min(
+    differenceInCalendarDays(parseISO(ev.endDate), first),
+    366
+  );
+  for (let back = 0; back <= extraDays; back++) {
+    const start = subDays(day, back);
+    if (start < first) break;
+    if (startsOn(ev, start)) return true;
+  }
+  return false;
+}
+
+/** fromStr 이후(당일 포함) 일정이 있는 가장 가까운 날. 1년 안에 없으면 null */
+function getNextEventDate(
+  ev: CalendarEvent,
+  fromStr: string
+): string | null {
+  if (ev.startDate >= fromStr) return ev.startDate;
+  if (ev.recurrence === "none") return ev.endDate >= fromStr ? fromStr : null;
+  const from = parseISO(fromStr);
+  for (let ahead = 0; ahead <= 366; ahead++) {
+    const dayStr = format(addDays(from, ahead), "yyyy-MM-dd");
+    if (eventOccursOn(ev, dayStr)) return dayStr;
+  }
+  return null;
+}
+
+/** 오늘 이후 일정을 가까운 순서로 */
+export function getUpcomingEvents(
+  events: CalendarEvent[],
+  fromStr: string
+): { event: CalendarEvent; date: string }[] {
+  return events
+    .flatMap((event) => {
+      const date = getNextEventDate(event, fromStr);
+      return date ? [{ event, date }] : [];
+    })
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        a.event.startTime.localeCompare(b.event.startTime)
+    );
 }
 
 export const MOOD_META: Record<
@@ -229,8 +308,15 @@ export function computeSettlement(
   };
 }
 
-/** Google Calendar 호환 iCalendar(.ics) 파일 생성 */
+/** iCalendar 규격에 맞게 특수 문자를 처리한다. */
+function escapeICS(text: string): string {
+  return text.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
+}
+
+/** Google·Apple 캘린더에서 가져올 수 있는 iCalendar(.ics) 파일 생성 */
 export function generateICS(events: CalendarEvent[]): string {
+  const compactDate = (dateStr: string) => dateStr.replace(/-/g, "");
+  const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -239,44 +325,38 @@ export function generateICS(events: CalendarEvent[]): string {
   ];
 
   for (const ev of events) {
-    const startCompact = ev.allDay
-      ? ev.startDate.replace(/-/g, "")
-      : `${ev.startDate.replace(/-/g, "")}T${ev.startTime.replace(":", "")}00`;
-    const endCompact = ev.allDay
-      ? ev.endDate.replace(/-/g, "")
-      : `${ev.endDate.replace(/-/g, "")}T${ev.endTime.replace(":", "")}00`;
-
+    const title = escapeICS(ev.title);
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:${ev.id}@ourdays.app`);
-    lines.push(`SUMMARY:${ev.title.replace(/\n/g, " ")}`);
-    if (ev.description) {
-      lines.push(`DESCRIPTION:${ev.description.replace(/\n/g, "\\n")}`);
-    }
-    if (ev.location) {
-      lines.push(`LOCATION:${ev.location.replace(/\n/g, " ")}`);
-    }
+    lines.push(`DTSTAMP:${stamp}`);
+    lines.push(`SUMMARY:${title}`);
+    if (ev.description) lines.push(`DESCRIPTION:${escapeICS(ev.description)}`);
+    if (ev.location) lines.push(`LOCATION:${escapeICS(ev.location)}`);
     if (ev.allDay) {
-      lines.push(`DTSTART;VALUE=DATE:${startCompact}`);
-      lines.push(`DTEND;VALUE=DATE:${endCompact}`);
+      // 종일 일정의 DTEND는 마지막 날의 다음 날이다. (RFC 5545)
+      const dayAfter = format(addDays(parseISO(ev.endDate), 1), "yyyyMMdd");
+      lines.push(`DTSTART;VALUE=DATE:${compactDate(ev.startDate)}`);
+      lines.push(`DTEND;VALUE=DATE:${dayAfter}`);
     } else {
-      lines.push(`DTSTART:${startCompact}`);
-      lines.push(`DTEND:${endCompact}`);
+      const compactTime = (time: string) => `${time.replace(":", "")}00`;
+      lines.push(
+        `DTSTART:${compactDate(ev.startDate)}T${compactTime(ev.startTime)}`
+      );
+      lines.push(`DTEND:${compactDate(ev.endDate)}T${compactTime(ev.endTime)}`);
     }
     if (ev.recurrence !== "none") {
       lines.push(`RRULE:FREQ=${ev.recurrence.toUpperCase()}`);
     }
+    lines.push(
+      "BEGIN:VALARM",
+      "ACTION:DISPLAY",
+      `DESCRIPTION:${title}`,
+      `TRIGGER:-PT${ev.reminderMinutes}M`,
+      "END:VALARM"
+    );
     lines.push("END:VEVENT");
   }
 
   lines.push("END:VCALENDAR");
   return lines.join("\r\n");
-}
-
-export function generateInviteCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "OUR-";
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
 }

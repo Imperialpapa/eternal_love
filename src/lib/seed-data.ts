@@ -83,8 +83,7 @@ export function createInitialSeedState(): AppState {
       inviteCode: "OUR-LOVE26",
       status: "active",
       theme: "warm-rose",
-      googleCalendarSync: true,
-      googleCalendarEmail: "minjun.seoyeon@gmail.com",
+      googleCalendarSync: false,
     },
     questions: [
       {

@@ -30,8 +30,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { confirmDelete, saveFile } from "@/lib/browser";
 import { useAppStore } from "@/lib/store";
-import { cn, generateICS, getTodayStr } from "@/lib/utils";
+import { cn, eventOccursOn, generateICS, getTodayStr } from "@/lib/utils";
 import type {
   CalendarEvent,
   EventCategory,
@@ -97,14 +98,16 @@ export default function CalendarPage() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [newCheckText, setNewCheckText] = useState("");
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [showSyncNotice, setShowSyncNotice] = useState(false);
 
   // New event form state
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<EventCategory>("date");
   const [scope, setScope] = useState<EventScope>("shared");
-  const [visibility, setVisibility] = useState<Visibility>("shared");
+  const [visibility, setVisibility] = useState<Visibility>(
+    currentUser.defaultVisibility
+  );
   const [startDate, setStartDate] = useState(todayStr);
   const [startTime, setStartTime] = useState("19:00");
   const [endDate, setEndDate] = useState(todayStr);
@@ -133,9 +136,7 @@ export default function CalendarPage() {
   }, [cursorDate, viewMode]);
 
   const eventsOnDay = (dayStr: string) =>
-    visibleEvents.filter(
-      (e) => e.startDate <= dayStr && e.endDate >= dayStr
-    );
+    visibleEvents.filter((e) => eventOccursOn(e, dayStr));
 
   const selectedDayEvents = useMemo(
     () => eventsOnDay(selectedDate),
@@ -153,6 +154,8 @@ export default function CalendarPage() {
   const handleCreateEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    const lastDate = endDate >= startDate ? endDate : startDate;
+    const endsBeforeStart = lastDate === startDate && endTime < startTime;
     addEvent({
       title: title.trim(),
       description: description.trim(),
@@ -161,8 +164,8 @@ export default function CalendarPage() {
       visibility: scope === "shared" ? "shared" : visibility,
       startDate,
       startTime,
-      endDate: endDate >= startDate ? endDate : startDate,
-      endTime,
+      endDate: lastDate,
+      endTime: endsBeforeStart ? startTime : endTime,
       allDay,
       location: location.trim(),
       recurrence,
@@ -176,27 +179,13 @@ export default function CalendarPage() {
     setSelectedDate(startDate);
   };
 
-  const handleExportICS = () => {
-    const ics = generateICS(visibleEvents);
-    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "our-days-calendar.ics";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const handleExportICS = () =>
+    saveFile("our-days-calendar.ics", "text/calendar", generateICS(visibleEvents));
 
-  const handleGoogleSync = async () => {
-    setSyncNotice("Google Calendar 동기화 상태를 확인 중...");
-    try {
-      const res = await fetch("/api/calendar/google");
-      const data = await res.json();
-      setSyncNotice(data.message);
-    } catch {
-      setSyncNotice("동기화 확인 중 일시적인 오류가 발생했습니다.");
-    }
-    setTimeout(() => setSyncNotice(null), 5000);
+  const handleDeleteEvent = (ev: CalendarEvent) => {
+    const label =
+      ev.recurrence === "none" ? ev.title : `${ev.title} (반복 일정 전체)`;
+    if (confirmDelete(label)) deleteEvent(ev.id);
   };
 
   return (
@@ -214,7 +203,7 @@ export default function CalendarPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handleGoogleSync}
+            onClick={() => setShowSyncNotice((v) => !v)}
             className="btn-secondary text-xs py-2"
           >
             <RefreshCw className="h-3.5 w-3.5 text-sage-600" />
@@ -241,9 +230,11 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {syncNotice && (
+      {showSyncNotice && (
         <div className="rounded-2xl border border-sage-200 bg-sage-50 px-4 py-3 text-xs font-medium text-sage-600">
-          {syncNotice}
+          Google 캘린더 자동 동기화는 아직 준비 중이에요. 지금은 &lsquo;.ics
+          내보내기&rsquo;로 저장한 파일을 휴대폰 캘린더나 Google 캘린더(PC 웹 → 설정 →
+          가져오기)에서 불러올 수 있어요.
         </div>
       )}
 
@@ -495,7 +486,7 @@ export default function CalendarPage() {
                   </h3>
                 </div>
                 <button
-                  onClick={() => deleteEvent(selectedEvent.id)}
+                  onClick={() => handleDeleteEvent(selectedEvent)}
                   className="rounded-lg p-1.5 text-warmgray-400 hover:bg-rosewood-50 hover:text-rosewood-600"
                   title="일정 삭제"
                 >
@@ -731,6 +722,7 @@ export default function CalendarPage() {
                   </label>
                   <input
                     type="time"
+                    required
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
                     className="input-field mt-1"
@@ -742,6 +734,7 @@ export default function CalendarPage() {
                   </label>
                   <input
                     type="time"
+                    required
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
                     className="input-field mt-1"
@@ -785,6 +778,10 @@ export default function CalendarPage() {
                 </select>
               </div>
             </div>
+            <p className="text-xs leading-relaxed text-warmgray-500">
+              알림은 이 앱에서 직접 울리지 않아요. .ics로 내보내 휴대폰 캘린더에
+              넣으면 그 캘린더가 알려 줘요.
+            </p>
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">

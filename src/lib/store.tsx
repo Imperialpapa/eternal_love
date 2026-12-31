@@ -1,6 +1,14 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   AnniversaryItem,
   AppNotification,
@@ -20,16 +28,30 @@ import type {
   UserProfile,
   Visibility,
 } from "@/types/domain";
+import { BASE_PATH } from "@/lib/browser";
+import {
+  FIRST_DAY_ANNIVERSARY_ID,
+  createEmptyState,
+  parseAppState,
+  type CoupleSetup,
+} from "@/lib/initial-state";
+import { withTodayQuestion } from "@/lib/questions";
 import { createInitialSeedState } from "@/lib/seed-data";
-import { generateInviteCode, getTodayStr } from "@/lib/utils";
-import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { clearState, hasNewerState, loadState, saveState } from "@/lib/storage";
+import { getTodayStr } from "@/lib/utils";
 
-const STORAGE_KEY = "our_days_eternal_love_state_v1";
+/**
+ * loading: 저장된 기록을 읽는 중 / onboarding: 저장된 기록이 없음
+ * ready: 사용 가능 / failed: 기록이 있는데 읽지 못함(덮어쓰지 않도록 멈춘다)
+ */
+type AppPhase = "loading" | "onboarding" | "ready" | "failed";
 
 interface AppContextValue {
+  phase: AppPhase;
+  /** 기록을 통째로 새로 읽을 때마다 커진다. 열려 있던 양식을 새로 그릴 때 쓴다. */
+  revision: number;
+  saveFailed: boolean;
   state: AppState;
-  hydrated: boolean;
-  supabaseEnabled: boolean;
   currentUser: UserProfile;
   partnerUser: UserProfile;
   unreadNotificationsCount: number;
@@ -38,11 +60,14 @@ interface AppContextValue {
   switchActiveUser: () => void;
   updateCurrentUser: (patch: Partial<UserProfile>) => void;
   updateCouple: (patch: Partial<CoupleSpace>) => void;
-  regenerateInviteCode: () => string;
-  connectWithInviteCode: (code: string, startedAt?: string, coupleName?: string) => boolean;
-  disconnectCouple: () => void;
-  resetDemoData: () => void;
+
+  // Data lifecycle
+  retryLoad: () => void;
+  startCouple: (setup: CoupleSetup) => void;
+  startWithSample: () => void;
+  startOver: () => Promise<void>;
   exportAllDataJson: () => string;
+  importDataJson: (json: string) => boolean;
 
   // Story actions
   submitQuestionAnswer: (questionId: string, content: string) => void;
@@ -105,41 +130,84 @@ function makeId(prefix: string): string {
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<AppState>(() => createInitialSeedState());
-  const [hydrated, setHydrated] = useState(false);
-  const supabaseEnabled = isSupabaseConfigured();
+  const [phase, setPhase] = useState<AppPhase>("loading");
+  const [state, setState] = useState<AppState>(() =>
+    createEmptyState({ myName: "", partnerName: "", startedAt: getTodayStr() })
+  );
+  const [revision, setRevision] = useState(0);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [today, setToday] = useState(getTodayStr);
+  // 저장소에 있는 것과 같은 상태. 방금 읽은 기록을 다시 저장하지 않으려고 기억한다.
+  const storedState = useRef<AppState | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as AppState;
-        if (parsed && parsed.users && parsed.couple) {
-          setState(parsed);
-        }
+      const raw = await loadState();
+      if (raw == null) {
+        setPhase("onboarding");
+        return;
       }
+      const saved = parseAppState(raw);
+      if (!saved) throw new Error("저장된 기록의 형식이 올바르지 않습니다.");
+      storedState.current = saved;
+      setState(withTodayQuestion(saved, getTodayStr()));
+      setRevision((n) => n + 1);
+      setPhase("ready");
     } catch {
-      // ignore corrupted storage
-    } finally {
-      setHydrated(true);
+      setPhase("failed");
     }
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore quota errors
-    }
-  }, [state, hydrated]);
+    void load();
+  }, [load]);
 
-  // PWA Service Worker registration
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if (phase !== "ready" || state === storedState.current) return;
+    storedState.current = state;
+    void saveState(state, (ok) => setSaveFailed(!ok));
+  }, [phase, state]);
+
+  // 날짜가 바뀌면 오늘의 질문을 새로 넣는다.
+  useEffect(() => {
+    if (phase === "ready") setState((prev) => withTodayQuestion(prev, today));
+  }, [phase, today]);
+
+  // 휴대폰 앱은 며칠씩 켜져 있을 수 있어, 다시 볼 때마다 날짜와 저장본을 확인한다.
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const checkDate = () => setToday(getTodayStr());
+    const refresh = async () => {
+      if (document.visibilityState !== "visible") return;
+      checkDate();
+      if (await hasNewerState().catch(() => false)) await load();
+    };
+    const timer = window.setInterval(checkDate, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [phase, load]);
+
+  // 저장 공간이 부족할 때 브라우저가 기록을 먼저 지우지 않도록 요청한다.
+  useEffect(() => {
+    if (phase === "ready") navigator.storage?.persist?.().catch(() => {});
+  }, [phase]);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register(`${BASE_PATH}/sw.js`).catch(() => {});
     }
   }, []);
+
+  const begin = (next: AppState) => {
+    setState(withTodayQuestion(next, getTodayStr()));
+    setRevision((n) => n + 1);
+    setPhase("ready");
+  };
 
   const currentUser = useMemo(
     () => state.users.find((u) => u.id === state.currentUserId) ?? state.users[0],
@@ -173,9 +241,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value: AppContextValue = {
+    phase,
+    revision,
+    saveFailed,
     state,
-    hydrated,
-    supabaseEnabled,
     currentUser,
     partnerUser,
     unreadNotificationsCount: state.notifications.filter(
@@ -205,52 +274,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({
         ...prev,
         couple: { ...prev.couple, ...patch },
+        anniversaries: patch.startedAt
+          ? prev.anniversaries.map((a) =>
+              a.id === FIRST_DAY_ANNIVERSARY_ID
+                ? { ...a, date: patch.startedAt as string }
+                : a
+            )
+          : prev.anniversaries,
       }));
     },
 
-    regenerateInviteCode: () => {
-      const code = generateInviteCode();
-      setState((prev) => ({
-        ...prev,
-        couple: { ...prev.couple, inviteCode: code },
-      }));
-      return code;
+    retryLoad: () => {
+      setPhase("loading");
+      void load();
     },
 
-    connectWithInviteCode: (code, startedAt, coupleName) => {
-      const normalized = code.trim().toUpperCase();
-      if (normalized.length < 4) return false;
-      setState((prev) => ({
-        ...prev,
-        couple: {
-          ...prev.couple,
-          inviteCode: normalized,
-          status: "active",
-          startedAt: startedAt || prev.couple.startedAt,
-          coupleName: coupleName || prev.couple.coupleName,
-        },
-      }));
-      return true;
-    },
+    startCouple: (setup) => begin(createEmptyState(setup)),
 
-    disconnectCouple: () => {
-      setState((prev) => ({
-        ...prev,
-        couple: { ...prev.couple, status: "disconnected" },
-      }));
-    },
+    startWithSample: () => begin(createInitialSeedState()),
 
-    resetDemoData: () => {
-      const fresh = createInitialSeedState();
-      setState(fresh);
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-      } catch {
-        // ignore
-      }
+    startOver: async () => {
+      await clearState();
+      storedState.current = null;
+      setPhase("onboarding");
     },
 
     exportAllDataJson: () => JSON.stringify(state, null, 2),
+
+    importDataJson: (json) => {
+      try {
+        const imported = parseAppState(JSON.parse(json));
+        if (!imported) return false;
+        begin(imported);
+        return true;
+      } catch {
+        return false;
+      }
+    },
 
     submitQuestionAnswer: (questionId, content) => {
       const trimmed = content.trim();
