@@ -11,6 +11,7 @@ import { isSampleSpace } from "@/lib/seed-data";
 import { getMissingPhotoKeys } from "@/lib/storage";
 import { useAppStore } from "@/lib/store";
 import { createInvite, removeDevices, type Invite } from "@/lib/sync/api";
+import { useSyncStatus } from "@/lib/sync/status";
 import type { UserProfile } from "@/types/domain";
 
 /** 설정 화면에서 두 휴대폰을 연결하고, 연결된 기기를 관리하는 카드 */
@@ -49,14 +50,14 @@ function NotConnected() {
           "Once connected, you both see and write the same records on your own phones. Whose phone is this?"
         )}
       </p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="space-y-2">
         {state.users.map((user) => (
           <button
             key={user.id}
             type="button"
             disabled={busy}
             onClick={() => run(() => createSpace(user.id))}
-            className="btn-primary min-w-0 px-3"
+            className="btn-primary w-full"
           >
             {user.avatarEmoji}{" "}
             {t(`${user.nickname}의 휴대폰`, `${user.nickname}'s phone`)}
@@ -74,8 +75,8 @@ function NotConnected() {
       )}
       <p className="rounded-2xl bg-cream-100/70 p-3 text-xs leading-relaxed text-warmgray-600">
         {t(
-          "연결하면 기록과 사진이 이 앱의 서버(Supabase)에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요. '나만 보기' 기록은 보내지 않아요.",
-          "Once connected, records and photos are also stored on this app's server (Supabase), and whoever runs the server can read them. “Only me” records are never sent."
+          "연결하면 기록과 사진이 이 앱의 Supabase 서버에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요. '나만 보기' 기록은 보내지 않아요.",
+          "Once connected, records and photos are also stored on this app's Supabase server, and whoever runs the server can read them. “Only me” records are never sent."
         )}
       </p>
       <div className="space-y-3 border-t border-cream-200 pt-4">
@@ -89,8 +90,8 @@ function NotConnected() {
 }
 
 function Connected() {
-  const { state, currentUser, partnerUser, syncStatus, syncNow } =
-    useAppStore();
+  const { state, currentUser, partnerUser, syncNow } = useAppStore();
+  const syncStatus = useSyncStatus();
   const { busy, problem, run } = useServerAction();
   // 연결한 직후에는 기기 수를 아직 받지 못했지만, 적어도 이 기기는 있다.
   const countOf = ({ id }: UserProfile) =>
@@ -160,8 +161,8 @@ function Connected() {
               <span className="font-semibold text-warmgray-900">
                 {person.avatarEmoji} {person.nickname}
                 {isMe && t(" (나)", " (me)")}
-                <span className="font-normal text-warmgray-500">
-                  {" · "}
+                {" · "}
+                <span className="whitespace-nowrap font-normal text-warmgray-500">
                   {count > 0
                     ? t(`기기 ${count}대`, plural(count, "device"))
                     : t("아직 연결 안 됨", "Not connected yet")}
@@ -322,8 +323,9 @@ function InviteBox({ person }: { person: UserProfile }) {
 
 /** 서버에서 이 기기가 빠졌다. 기록은 그대로 두고 다시 이을 방법을 알려 준다. */
 function Lost() {
-  const { forgetSpace } = useAppStore();
+  const { currentUser, forgetSpace } = useAppStore();
   const { busy, problem, run } = useServerAction();
+  const me = currentUser.nickname;
   return (
     <>
       <div
@@ -338,8 +340,8 @@ function Lost() {
         </p>
         <p className="mt-1">
           {t(
-            "기록은 이 기기에 그대로 있지만, 새로 쓰는 기록은 서로 오가지 않아요. 연결된 다른 휴대폰의 설정에서 '기기 추가'로 새 초대 코드를 만들어 넣으면 이어서 쓸 수 있어요.",
-            "Your records are still here, but new ones aren't shared. On a phone that's still connected, tap “Add device” in Settings and enter the new code here to continue."
+            `기록은 이 기기에 그대로 있지만, 새로 쓰는 기록은 서로 오가지 않아요. 연결된 다른 휴대폰의 설정에서 ${me}님의 초대 코드를 받아 넣으면 이어서 쓸 수 있어요. 코드가 안 보이면 ${me} 옆의 '기기 추가'를 누르세요.`,
+            `Your records are still here, but new ones aren't shared. To continue, get an invite code for ${me} from Settings on a phone that's still connected and enter it here. If no code is shown there, tap “Add device” next to ${me}.`
           )}
         </p>
       </div>

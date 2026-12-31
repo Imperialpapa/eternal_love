@@ -62,17 +62,15 @@ import {
   joinCouple,
   leaveCouple,
 } from "@/lib/sync/api";
-import {
-  startEngine,
-  type SyncEngine,
-  type SyncStatus,
-} from "@/lib/sync/engine";
+import { startEngine, type SyncEngine } from "@/lib/sync/engine";
 import {
   addLocalRecords,
+  createdTime,
   stateFromServer,
   withSync,
   withoutSync,
 } from "@/lib/sync/records";
+import { showSyncStatus } from "@/lib/sync/status";
 import { formatKRW, getTodayStr } from "@/lib/utils";
 
 /**
@@ -92,8 +90,6 @@ interface AppContextValue {
   currentUser: UserProfile;
   partnerUser: UserProfile;
   unreadNotificationsCount: number;
-  /** 두 휴대폰을 연결했을 때, 서버와 맞춰진 정도 */
-  syncStatus: SyncStatus;
 
   // User & Couple actions
   switchActiveUser: () => void;
@@ -179,8 +175,8 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function makeId(prefix: string, time = Date.now()): string {
+  return `${prefix}-${time}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -196,9 +192,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [today, setToday] = useState(getTodayStr);
   // 저장소에 있는 것과 같은 상태. 방금 읽은 기록을 다시 저장하지 않으려고 기억한다.
   const storedState = useRef<AppState | null>(null);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
-    kind: "connecting",
-  });
   const engine = useRef<SyncEngine | null>(null);
   // 창을 여러 개 열었을 때 마지막에 본 창인지. 그 창에서만 서버와 맞춘다.
   const [isActiveWindow, setIsActiveWindow] = useState(false);
@@ -206,14 +199,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setState = useCallback((change: (prev: AppState) => AppState) => {
     latest.current = change(latest.current);
     renderState(latest.current);
-  }, []);
-
-  const showSyncStatus = useCallback((next: SyncStatus) => {
-    setSyncStatus((prev) =>
-      prev.kind === next.kind && prev.describe?.() === next.describe?.()
-        ? prev
-        : next
-    );
   }, []);
 
   const showLanguage = useCallback((next: Language) => {
@@ -301,7 +286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       started.stop();
       engine.current = null;
     };
-  }, [phase, coupleId, isActiveWindow, setState, showSyncStatus]);
+  }, [phase, coupleId, isActiveWindow, setState]);
 
   useEffect(() => {
     engine.current?.notifyChange();
@@ -364,7 +349,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     unreadNotificationsCount: state.notifications.filter(
       (n) => n.recipientId === currentUser.id && !n.isRead
     ).length,
-    syncStatus,
 
     changeLanguage: (next) => {
       rememberLanguage(next);
@@ -451,7 +435,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     createSpace: async (me) => {
       const other = me === currentUser.id ? partnerUser.id : currentUser.id;
       const id = await createCouple(me, other);
-      setSyncStatus({ kind: "connecting" });
+      showSyncStatus({ kind: "connecting" });
       setState((prev) => withSync({ ...prev, currentUserId: me }, id));
     },
 
@@ -473,7 +457,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           )
         );
       }
-      setSyncStatus({ kind: "connecting" });
+      showSyncStatus({ kind: "connecting" });
       // 첫 화면에서 들어온 휴대폰에는 합칠 기록이 없고, 이름도 비어 있다.
       const hasRecords = phase === "ready";
       begin(
@@ -620,14 +604,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!trimmed && !attachmentUrl) return;
       const photo = attachmentUrl && addPhoto(attachmentUrl);
       setState((prev) => {
+        // 상대방 휴대폰의 시계가 빨라도 답장이 그 글보다 위로 가지 않게 한다.
+        const last = prev.messages.at(-1);
+        const sentAt = Math.max(Date.now(), last ? createdTime(last) + 1 : 0);
         const msg: ChatMessage = {
-          id: makeId("msg"),
+          id: makeId("msg", sentAt),
           senderId: prev.currentUserId,
           type,
           content: trimmed,
           attachmentUrl: photo,
           isRead: false,
-          createdAt: new Date().toISOString(),
+          createdAt: new Date(sentAt).toISOString(),
         };
         return {
           ...prev,

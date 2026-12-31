@@ -80,8 +80,8 @@ export function startEngine(host: Host): SyncEngine {
   let runAgain = false;
   let serverFull = false;
   let phoneFull = false;
-  /** 서버가 사진을 거절한 까닭 */
-  let photoProblem: ServerError | null = null;
+  /** 사진을 옮기지 못한 까닭 */
+  const photoProblems = new Map<"send" | "receive", ServerError>();
   let photosToReceive = 0;
   let failures = 0;
   /** 앱을 다시 보거나 인터넷이 이어질 때마다 커진다. 실패해서 쉬던 일도 바로 다시 한다. */
@@ -101,6 +101,16 @@ export function startEngine(host: Host): SyncEngine {
   const isCurrent = () => !stopped && syncState()?.coupleId === coupleId;
   const isVisible = () => document.visibilityState === "visible";
 
+  /** 기록이 많으면 세는 데 시간이 걸리므로, 상태가 바뀌었을 때만 다시 센다. */
+  let counted: { state: AppState; changes: Change[] } | null = null;
+  const unsentChanges = (): Change[] => {
+    const state = host.getState();
+    if (counted?.state !== state) {
+      counted = { state, changes: collectChanges(state) };
+    }
+    return counted.changes;
+  };
+
   const isUnsendable = ({ kind, id, data }: Change): boolean => {
     const key = recordKey(kind, id);
     return unsendable.has(key) && isSame(unsendable.get(key), data);
@@ -108,20 +118,20 @@ export function startEngine(host: Host): SyncEngine {
 
   const photosToUpload = (change: Change): string[] => {
     const known = new Set(
-      photoKeysOf(syncState()?.base[recordKey(change.kind, change.id)])
+      photoKeysOf(syncState()?.base[recordKey(change.kind, change.id)]),
     );
     return photoKeysOf(change.data).filter(
-      (key) => !known.has(key) && !uploaded.has(key)
+      (key) => !known.has(key) && !uploaded.has(key),
     );
   };
 
   /** 지금 보낼 수 있는 변경. 사진이 있는 기록은 사진을 먼저 올린 뒤에 보낸다. */
   const sendableChanges = (): Change[] =>
-    collectChanges(host.getState()).filter(
+    unsentChanges().filter(
       (change) =>
         !isUnsendable(change) &&
         (!serverFull || !change.data) &&
-        photosToUpload(change).length === 0
+        photosToUpload(change).length === 0,
     );
 
   const takeBatch = (changes: Change[]): Change[] => {
@@ -155,7 +165,10 @@ export function startEngine(host: Host): SyncEngine {
         if (err.kind === "badData" && batch.length > 0) {
           // 어느 기록이 문제인지 반씩 줄여 찾고, 그 기록만 빼고 보낸다.
           if (batch.length === 1) {
-            unsendable.set(recordKey(batch[0].kind, batch[0].id), batch[0].data);
+            unsendable.set(
+              recordKey(batch[0].kind, batch[0].id),
+              batch[0].data,
+            );
           }
           batchSize = Math.max(1, Math.floor(batch.length / 2));
           more = true;
@@ -213,11 +226,11 @@ export function startEngine(host: Host): SyncEngine {
         describe: () =>
           t(
             "서버의 저장 공간이 가득 차서 새 기록을 보내지 못해요. 필요 없는 기록을 지워 주세요.",
-            "The server is out of space, so new records can't be sent. Please delete some you don't need."
+            "The server is out of space, so new records can't be sent. Please delete some you don't need.",
           ),
       };
     }
-    const unsent = collectChanges(host.getState());
+    const unsent = unsentChanges();
     const stuck = unsent.filter(isUnsendable).length;
     if (stuck > 0) {
       return {
@@ -225,7 +238,7 @@ export function startEngine(host: Host): SyncEngine {
         describe: () =>
           t(
             `기록 ${stuck}개는 너무 커서 보내지 못했어요. 이 휴대폰에는 남아 있어요.`,
-            `${plural(stuck, "record")} too big to send. Still saved on this phone.`
+            `${plural(stuck, "record")} too big to send. Still saved on this phone.`,
           ),
       };
     }
@@ -235,11 +248,13 @@ export function startEngine(host: Host): SyncEngine {
         describe: () =>
           t(
             "이 휴대폰의 저장 공간이 부족해서 상대방의 사진을 받지 못했어요. 공간을 비우고 앱을 다시 열어 주세요.",
-            "This phone is out of space, so your partner's photos can't be saved. Free up some space and reopen the app."
+            "This phone is out of space, so your partner's photos can't be saved. Free up some space and reopen the app.",
           ),
       };
     }
-    if (photoProblem) return { kind: "error", describe: photoProblem.describe };
+    for (const { describe } of photoProblems.values()) {
+      return { kind: "error", describe };
+    }
     const photosToSend = new Set(unsent.flatMap(photosToUpload)).size;
     const photosLeft = photosToSend + photosToReceive;
     if (photosLeft > 0) {
@@ -257,34 +272,39 @@ export function startEngine(host: Host): SyncEngine {
     if (isCurrent() && failures === 0) host.onStatus(currentStatus());
   };
 
-  /** 여러 장을 조금씩 나눠 옮긴다. */
-  async function eachPhoto(
-    keys: string[],
-    move: (key: string) => Promise<void>
+  /** 몇 장씩 함께 옮긴다. next는 다음에 옮길 사진을 고른다. */
+  async function movePhotos(
+    direction: "send" | "receive",
+    next: () => string | undefined,
+    move: (key: string) => Promise<void>,
   ): Promise<void> {
-    if (keys.length === 0) return;
-    const queue = [...keys];
-    photoProblem = null;
+    let failed = false;
     await Promise.all(
       Array.from({ length: PHOTOS_AT_ONCE }, async () => {
-        for (let key = queue.shift(); key && isCurrent(); key = queue.shift()) {
+        while (!failed && isCurrent()) {
+          const key = next();
+          if (!key) return;
+          photoProblems.delete(direction);
           await move(key).catch((err) => {
-            queue.length = 0;
+            failed = true;
             // 인터넷이 끊긴 것은 기록을 맞출 때 알린다.
             const problem = toServerError(err);
-            if (problem.kind !== "offline") photoProblem = problem;
+            if (problem.kind !== "offline")
+              photoProblems.set(direction, problem);
             report();
             throw err;
           });
           report();
         }
-      })
+      }),
     );
   }
 
   /** 겹쳐 시작하지 않고, 실패하면 점점 길게 쉬었다가 다시 한다. */
   const oneAtATime = (work: () => Promise<void>) => {
     let active = false;
+    /** 하는 동안 또 부탁을 받았는지 */
+    let again = false;
     let failed = 0;
     let waitUntil = 0;
     let seenAttempt = attempt;
@@ -294,14 +314,19 @@ export function startEngine(host: Host): SyncEngine {
         failed = 0;
         waitUntil = 0;
       }
+      again = active;
       if (active || !isCurrent() || Date.now() < waitUntil) return;
       active = true;
       try {
-        await work();
+        do {
+          again = false;
+          await work();
+        } while (again && isCurrent());
         failed = 0;
       } catch {
         // 기록과 사진 표시는 그대로 남아 있어 다시 시도할 수 있다.
-        const wait = PHOTO_RETRY_MS[Math.min(failed, PHOTO_RETRY_MS.length - 1)];
+        const wait =
+          PHOTO_RETRY_MS[Math.min(failed, PHOTO_RETRY_MS.length - 1)];
         waitUntil = Date.now() + wait;
         failed += 1;
       } finally {
@@ -311,20 +336,26 @@ export function startEngine(host: Host): SyncEngine {
   };
 
   const uploadPhotos = oneAtATime(async () => {
-    // 아직 보내지 못한 기록의 사진을 기록 하나씩 올린다.
-    for (;;) {
-      const waiting = collectChanges(host.getState())
-        .map(photosToUpload)
-        .find((keys) => keys.length > 0);
-      if (!waiting) break;
-      await eachPhoto(waiting, async (key) => {
+    const started = new Set<string>();
+    await movePhotos(
+      "send",
+      () => {
+        const waiting = unsentChanges()
+          .flatMap(photosToUpload)
+          .filter((key) => !started.has(key));
+        // 키가 만든 시각으로 시작하므로, 방금 보낸 사진이 쌓인 사진보다 먼저 간다.
+        const key = waiting.sort().at(-1);
+        if (key) started.add(key);
+        return key;
+      },
+      async (key) => {
         const photo = await getPhoto(key);
         if (photo) await uploadPhoto(coupleId, key, photo);
         uploaded.add(key);
-      });
-      if (!isCurrent()) return;
-      void run();
-    }
+        void run();
+      },
+    );
+    if (!isCurrent()) return;
 
     // 지운 기록의 사진을 서버에서도 지운다. 예전 버전은 같은 사진을 여러 기록이 나눠 쓰게 했다.
     const orphans = syncState()?.orphans ?? [];
@@ -342,27 +373,30 @@ export function startEngine(host: Host): SyncEngine {
 
   const downloadPhotos = oneAtATime(async () => {
     while (isCurrent() && !phoneFull) {
-      // 키가 만든 시각으로 시작하므로, 뒤집으면 최근 사진부터 받는다.
       const wanted = (await getMissingPhotoKeys(host.getState()))
         .filter((key) => !missing.has(key))
-        .sort()
-        .reverse();
+        .sort();
       photosToReceive = wanted.length;
       report();
       if (wanted.length === 0) return;
-      await eachPhoto(wanted, async (key) => {
-        const photo = await downloadPhoto(coupleId, key);
-        if (!isCurrent()) return;
-        if (!photo) missing.add(key);
-        else {
-          await receivePhoto(key, photo).catch((err) => {
-            // 저장하지 못할 사진을 계속 다시 받지 않는다.
-            phoneFull = true;
-            throw err;
-          });
-        }
-        photosToReceive -= 1;
-      });
+      // 최근 사진부터 받는다.
+      await movePhotos(
+        "receive",
+        () => wanted.pop(),
+        async (key) => {
+          const photo = await downloadPhoto(coupleId, key);
+          if (!isCurrent()) return;
+          if (!photo) missing.add(key);
+          else {
+            await receivePhoto(key, photo).catch((err) => {
+              // 저장하지 못할 사진을 계속 다시 받지 않는다.
+              phoneFull = true;
+              throw err;
+            });
+          }
+          photosToReceive -= 1;
+        },
+      );
     }
   });
 
@@ -410,7 +444,7 @@ export function startEngine(host: Host): SyncEngine {
 
   return {
     notifyChange: () => {
-      if (running || collectChanges(host.getState()).length === 0) return;
+      if (running || unsentChanges().length === 0) return;
       window.clearTimeout(collectTimer);
       collectTimer = window.setTimeout(() => {
         void uploadPhotos();

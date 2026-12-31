@@ -25,6 +25,7 @@ import { readPhoto } from "@/lib/photo";
 import { describeQuestion } from "@/lib/questions";
 import { useAppStore } from "@/lib/store";
 import { isUnsent } from "@/lib/sync/records";
+import { useIsDisconnected } from "@/lib/sync/status";
 import { useTab } from "@/lib/use-tab";
 import {
   MOOD_META,
@@ -44,6 +45,9 @@ const STORY_TABS = [
   "chat",
 ] as const;
 type StoryTab = (typeof STORY_TABS)[number];
+
+/** 한 번에 보여 주는 메시지 수. 수천 개를 모두 그리면 글자를 칠 때마다 느려진다. */
+const MESSAGES_PER_PAGE = 100;
 
 const getStickers = () => [
   t("🥰 보고 싶어!", "🥰 I miss you!"),
@@ -85,6 +89,7 @@ function StoryContent() {
     sendMessage,
     markChatRead,
   } = useAppStore();
+  const isDisconnected = useIsDisconnected();
 
   const [tab, setTab] = useTab(STORY_TABS);
 
@@ -111,6 +116,7 @@ function StoryContent() {
   // Chat form
   const [chatText, setChatText] = useState("");
   const [showStickers, setShowStickers] = useState(false);
+  const [messagesShown, setMessagesShown] = useState(MESSAGES_PER_PAGE);
   const [chatError, setChatError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatListRef = useRef<HTMLDivElement | null>(null);
@@ -823,7 +829,7 @@ function StoryContent() {
                   )}
                 </p>
                 <p className="text-[11px] text-sage-600">
-                  {state.sync
+                  {state.sync && !isDisconnected
                     ? t(
                         "두 사람의 휴대폰에서 함께 봐요",
                         "Shared between your phones"
@@ -847,7 +853,17 @@ function StoryContent() {
                   {t("첫 메시지를 보내 보세요.", "Send your first message.")}
                 </EmptyHint>
               )}
-              {state.messages.map((msg) => {
+              {state.messages.length > messagesShown && (
+                // 브라우저가 이 버튼을 기준으로 화면을 붙들면 읽던 곳이 밀려난다.
+                <button
+                  type="button"
+                  onClick={() => setMessagesShown((n) => n + MESSAGES_PER_PAGE)}
+                  className="mx-auto block px-3 py-1.5 text-xs font-semibold text-rosewood-600 [overflow-anchor:none] hover:underline"
+                >
+                  {t("이전 대화 보기", "Show earlier messages")}
+                </button>
+              )}
+              {state.messages.slice(-messagesShown).map((msg) => {
                 const isMine = msg.senderId === currentUser.id;
                 const sender =
                   state.users.find((u) => u.id === msg.senderId) ?? currentUser;

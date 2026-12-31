@@ -18,17 +18,19 @@ import { LanguageSwitch } from "@/components/ui/LanguageSwitch";
 import { saveFile } from "@/lib/browser";
 import { plural, t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
+import { useIsDisconnected } from "@/lib/sync/status";
 import { CAN_SYNC } from "@/lib/supabase/client";
 import { toServerError } from "@/lib/sync/api";
 import { cn, getTodayStr } from "@/lib/utils";
 import type { Visibility } from "@/types/domain";
 
-const getFeatureStatus = (isConnected: boolean) => [
+const getFeatureStatus = (sharing: "off" | "on" | "lost") => [
   {
     label: t("기록 저장 위치", "Records are saved on"),
-    value: isConnected
-      ? t("이 기기 · 서버", "This device · server")
-      : t("이 기기", "This device"),
+    value:
+      sharing === "on"
+        ? t("이 기기 · 서버", "This device · server")
+        : t("이 기기", "This device"),
     ready: true,
   },
   {
@@ -38,12 +40,14 @@ const getFeatureStatus = (isConnected: boolean) => [
   },
   {
     label: t("두 휴대폰 실시간 공유", "Sharing between two phones"),
-    value: isConnected
-      ? t("사용 중", "On")
-      : CAN_SYNC
+    value: {
+      on: t("사용 중", "On"),
+      lost: t("끊어짐", "Disconnected"),
+      off: CAN_SYNC
         ? t("사용 가능", "Available")
         : t("준비 중", "Coming soon"),
-    ready: CAN_SYNC,
+    }[sharing],
+    ready: CAN_SYNC && sharing !== "lost",
   },
   {
     label: t("Google 캘린더 자동 동기화", "Automatic Google Calendar sync"),
@@ -70,6 +74,8 @@ export default function SettingsPage() {
     importDataJson,
   } = useAppStore();
   const isConnected = Boolean(state.sync);
+  const isDisconnected = useIsDisconnected();
+  const sharing = !isConnected ? "off" : isDisconnected ? "lost" : "on";
 
   const [nickname, setNickname] = useState(currentUser.nickname);
   const [bio, setBio] = useState(currentUser.bio);
@@ -222,8 +228,8 @@ export default function SettingsPage() {
           onSubmit={handleSaveProfile}
           className="card-surface p-6 lg:col-span-6 space-y-4 h-fit"
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 items-center gap-2">
               <User className="h-5 w-5 shrink-0 text-rosewood-500" />
               <h2 className="text-base font-bold text-warmgray-900">
                 {t(
@@ -384,7 +390,7 @@ export default function SettingsPage() {
               </h2>
             </div>
             <ul className="space-y-2 text-xs text-warmgray-600">
-              {getFeatureStatus(isConnected).map((item) => (
+              {getFeatureStatus(sharing).map((item) => (
                 <li
                   key={item.label}
                   className="flex items-center justify-between gap-3"
@@ -416,15 +422,22 @@ export default function SettingsPage() {
           </h2>
         </div>
         <p className="text-xs leading-relaxed text-warmgray-600">
-          {isConnected
-            ? t(
-                "기록은 이 기기와 이 앱의 서버(Supabase)에 저장돼요. '나만 보기' 기록은 서버로 보내지 않으니 이 기기에만 있어요. 서버에 문제가 생길 때를 대비해 가끔 백업해 두세요.",
-                "Records are saved on this device and on this app's server (Supabase). “Only me” records are never sent, so they're only on this device. Save a backup now and then in case something happens to the server."
-              )
-            : t(
+          {
+            {
+              on: t(
+                "기록은 이 기기와 이 앱의 Supabase 서버에 저장돼요. '나만 보기' 기록은 서버로 보내지 않으니 이 기기에만 있어요. 서버에 문제가 생길 때를 대비해 가끔 백업해 두세요.",
+                "Records are saved on this device and on this app's Supabase server. “Only me” records are never sent, so they're only on this device. Save a backup now and then in case something happens to the server."
+              ),
+              lost: t(
+                "연결이 끊어져서 지금 쓰는 기록은 이 기기에만 저장돼요. 다시 연결하면 서버로 보내요. 그전까지는 백업해 두는 것이 안전해요.",
+                "This device is disconnected, so what you write now is saved only here. It will be sent when you connect again. Until then, it's safer to save a backup."
+              ),
+              off: t(
                 "모든 기록은 이 기기 안에만 저장되고 서버로 보내지 않아요. 앱을 지우거나 브라우저 데이터를 삭제하면 함께 사라지니 가끔 백업해 두세요. 백업 파일로 다른 기기에서 이어서 쓸 수도 있어요.",
                 "All records stay on this device and are never sent to a server. They disappear if you delete the app or clear your browser data, so save a backup now and then. You can also use the backup file to continue on another device."
-              )}
+              ),
+            }[sharing]
+          }
         </p>
         <div className="flex flex-wrap gap-3">
           <button onClick={handleDownloadBackup} className="btn-primary text-xs">

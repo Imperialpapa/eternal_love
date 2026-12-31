@@ -184,8 +184,8 @@ export function Onboarding() {
           <JoinForm onJoined={() => router.replace("/")} />
           <p className="text-xs leading-relaxed text-warmgray-500">
             {t(
-              "함께 쓰는 기록과 사진은 이 앱의 서버(Supabase)에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요.",
-              "Shared records and photos are also stored on this app's server (Supabase), and whoever runs the server can read them."
+              "함께 쓰는 기록과 사진은 이 앱의 Supabase 서버에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요.",
+              "Shared records and photos are also stored on this app's Supabase server, and whoever runs the server can read them."
             )}
           </p>
         </section>

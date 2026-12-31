@@ -23,6 +23,7 @@ import {
 import { t } from "@/lib/language";
 import { describeNotification } from "@/lib/notifications";
 import { useAppStore } from "@/lib/store";
+import { useSyncStatus } from "@/lib/sync/status";
 import { cn, getDaysTogether } from "@/lib/utils";
 import { CoupleConnectModal } from "@/components/couple/CoupleConnectModal";
 import {
@@ -150,11 +151,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     currentUser,
     partnerUser,
     unreadNotificationsCount,
-    syncStatus,
     switchActiveUser,
     markNotificationRead,
     markAllNotificationsRead,
   } = useAppStore();
+  const syncStatus = useSyncStatus();
 
   const [notiOpen, setNotiOpen] = useState(false);
   const [coupleInfoOpen, setCoupleInfoOpen] = useState(false);
@@ -299,16 +300,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-20 border-b border-cream-200/80 bg-cream-50/85 pt-[env(safe-area-inset-top)] backdrop-blur-lg">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
             {/* Mobile Brand */}
-            <div className="flex items-center gap-2.5 lg:hidden">
-              <Link href="/" className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rosewood-400 to-rosewood-600 text-white shadow-sm">
+            <div className="flex min-w-0 items-center gap-2.5 lg:hidden">
+              <Link href="/" className="flex min-w-0 items-center gap-2">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rosewood-400 to-rosewood-600 text-white shadow-sm">
                   <Heart className="h-4 w-4 fill-white" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="font-serif text-base font-bold leading-none text-warmgray-900">
                     OUR DAYS
                   </p>
-                  <p className="text-[10px] font-semibold text-rosewood-500">
+                  <p className="line-clamp-2 text-[10px] font-semibold text-rosewood-500">
                     D+{daysTogether} · {currentUser.nickname}
                   </p>
                 </div>
@@ -333,7 +334,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* Quick Right Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {state.sync ? (
                 <SyncStatusLink className="lg:hidden" />
               ) : (

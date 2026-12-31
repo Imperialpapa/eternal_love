@@ -150,7 +150,12 @@ function merge(
 }
 
 /** 기록을 만든 시각. 대부분 id에 들어 있다(store.tsx의 makeId). */
-function createdTime(record: SyncRecord): number {
+export function createdTime(record: {
+  id: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  date?: unknown;
+}): number {
   const fromId = /-(\d{13})-/.exec(record.id)?.[1];
   if (fromId) return Number(fromId);
   const written = record.createdAt ?? record.updatedAt ?? record.date;

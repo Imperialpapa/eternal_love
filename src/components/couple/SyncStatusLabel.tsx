@@ -12,6 +12,7 @@ import {
 import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
 import type { SyncStatus } from "@/lib/sync/engine";
+import { useSyncStatus } from "@/lib/sync/status";
 import { cn } from "@/lib/utils";
 
 const LOOKS: Record<
@@ -51,7 +52,8 @@ const LOOKS: Record<
 };
 
 function useSyncLook() {
-  const { state, partnerUser, syncStatus } = useAppStore();
+  const { state, partnerUser } = useAppStore();
+  const syncStatus = useSyncStatus();
   const look = LOOKS[syncStatus.kind];
   const isAlone = state.sync && !state.sync.devices[partnerUser.id];
   return syncStatus.kind === "synced" && isAlone
