@@ -1,8 +1,9 @@
 "use client";
 
-import React, { Suspense, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarHeart,
+  Clock,
   Heart,
   ImagePlus,
   Lock,
@@ -16,12 +17,14 @@ import {
   Unlock,
 } from "lucide-react";
 import { EmptyHint } from "@/components/ui/EmptyHint";
+import { Photo } from "@/components/ui/Photo";
 import { confirmDelete } from "@/lib/browser";
 import { getAnniversaryTitle } from "@/lib/initial-state";
 import { t } from "@/lib/language";
 import { readPhoto } from "@/lib/photo";
 import { describeQuestion } from "@/lib/questions";
 import { useAppStore } from "@/lib/store";
+import { isUnsent } from "@/lib/sync/records";
 import { useTab } from "@/lib/use-tab";
 import {
   MOOD_META,
@@ -80,6 +83,7 @@ function StoryContent() {
     addAnniversary,
     deleteAnniversary,
     sendMessage,
+    markChatRead,
   } = useAppStore();
 
   const [tab, setTab] = useTab(STORY_TABS);
@@ -116,6 +120,11 @@ function StoryContent() {
     // 목록이 아래에서 위로 쌓이는 배치(flex-col-reverse)라 0이 맨 아래다.
     chatListRef.current?.scrollTo({ top: 0 });
   };
+
+  // 대화를 보고 있는 동안에는 새 메시지 알림을 쌓지 않는다.
+  useEffect(() => {
+    if (tab === "chat") markChatRead();
+  }, [tab, state.notifications, markChatRead]);
 
   const autoAnniversaries = useMemo(
     () => computeAutoAnniversaries(state.couple.startedAt),
@@ -208,14 +217,14 @@ function StoryContent() {
       {/* TAB 1: 오늘의 질문 */}
       {tab === "questions" && (
         <div className="space-y-4">
-          {state.questions.map((q, idx) => {
+          {state.questions.map((q) => {
             const myAns = state.answers.find(
               (a) => a.questionId === q.id && a.userId === currentUser.id
             );
             const partnerAns = state.answers.find(
               (a) => a.questionId === q.id && a.userId === partnerUser.id
             );
-            const revealed = Boolean(myAns && partnerAns);
+            const revealed = Boolean(myAns && partnerAns && !partnerAns.hidden);
             const draft = answerDrafts[q.id] ?? "";
             const { category, prompt } = describeQuestion(q);
 
@@ -224,7 +233,7 @@ function StoryContent() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="pill-badge shrink-0 bg-rosewood-50 text-rosewood-600">
-                      {idx === 0
+                      {q.date === today
                         ? t("오늘의 질문", "Today's question")
                         : t(`질문 #${q.order}`, `Question #${q.order}`)}
                     </span>
@@ -327,14 +336,25 @@ function StoryContent() {
                         <p className="mt-1 text-sm text-warmgray-800">
                           {myAns.content}
                         </p>
-                        <p className="mt-2 text-xs text-rosewood-600">
-                          💡 {t("", "Tap ")}
-                          <strong>{t("시점 전환", "Switch person")}</strong>
-                          {t(
-                            ` 버튼을 눌러 ${partnerUser.nickname}님으로 답변하면 서로의 답변이 공개돼요.`,
-                            ` and answer as ${partnerUser.nickname} to open both answers.`
-                          )}
-                        </p>
+                        {!state.sync ? (
+                          <p className="mt-2 text-xs text-rosewood-600">
+                            💡 {t("", "Tap ")}
+                            <strong>{t("시점 전환", "Switch person")}</strong>
+                            {t(
+                              ` 버튼을 눌러 ${partnerUser.nickname}님으로 답변하면 서로의 답변이 공개돼요.`,
+                              ` and answer as ${partnerUser.nickname} to open both answers.`
+                            )}
+                          </p>
+                        ) : (
+                          partnerAns && (
+                            <p className="mt-2 text-xs text-rosewood-600">
+                              {t(
+                                `인터넷에 연결되면 ${partnerUser.nickname}님의 답변이 열려요.`,
+                                `${partnerUser.nickname}'s answer opens once you're online.`
+                              )}
+                            </p>
+                          )
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2.5">
@@ -803,10 +823,15 @@ function StoryContent() {
                   )}
                 </p>
                 <p className="text-[11px] text-sage-600">
-                  {t(
-                    "이 기기에만 저장되는 대화예요",
-                    "Saved on this device only"
-                  )}
+                  {state.sync
+                    ? t(
+                        "두 사람의 휴대폰에서 함께 봐요",
+                        "Shared between your phones"
+                      )
+                    : t(
+                        "이 기기에만 저장되는 대화예요",
+                        "Saved on this device only"
+                      )}
                 </p>
               </div>
             </div>
@@ -834,6 +859,12 @@ function StoryContent() {
                       isMine ? "justify-end" : "justify-start"
                     )}
                   >
+                    {isMine && isUnsent(state, "messages", msg.id) && (
+                      <Clock
+                        aria-label={t("보내는 중", "Sending")}
+                        className="mb-1 h-3.5 w-3.5 shrink-0 text-warmgray-400"
+                      />
+                    )}
                     {!isMine && (
                       <span
                         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm"
@@ -853,10 +884,11 @@ function StoryContent() {
                       )}
                     >
                       {msg.attachmentUrl && (
-                        <img
+                        <Photo
                           src={msg.attachmentUrl}
                           alt={t("첨부 이미지", "Attached photo")}
                           className="mb-2 max-h-56 rounded-xl object-cover"
+                          waitingClassName="h-40 w-40"
                         />
                       )}
                       <p>

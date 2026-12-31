@@ -61,9 +61,12 @@ export function toJson(value: unknown): string {
   return JSON.stringify(value, (_, v) => (typeof v === "string" ? cleanText(v) : v));
 }
 
-/** 서버를 거쳐 온 값과 비교한다. 값이 없는 항목(undefined)은 무시한다. */
+/** JSON에 담기지 않는 값(undefined, NaN)은 null이나 없는 항목이 된다. */
+const isEmpty = (value: unknown) => value == null || Number.isNaN(value);
+
+/** 서버를 거쳐 온 값과 비교한다. JSON으로 바꾸면 같아지는 값은 같은 것으로 본다. */
 export function isSame(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
+  if (a === b || (isEmpty(a) && isEmpty(b))) return true;
   if (typeof a === "string" && typeof b === "string") {
     return cleanText(a) === cleanText(b);
   }
@@ -90,8 +93,8 @@ export function collectChanges(state: AppState): Change[] {
   const present = new Set<string>();
   for (const kind of KINDS) {
     for (const record of listOf(state, kind)) {
-      if (isPrivate(record)) continue;
       const key = recordKey(kind, record.id);
+      if (isPrivate(record) || present.has(key)) continue;
       present.add(key);
       if (!isSame(record, base[key])) {
         changes.push({ kind, id: record.id, data: record });
@@ -261,12 +264,21 @@ export function applyRemote(
 }
 
 /** 새 공간에 연결한 직후의 상태. 모든 기록이 '아직 보내지 않은 변경'이 된다. */
-export function startSync(state: AppState, coupleId: string): AppState {
+export function withSync(state: AppState, coupleId: string): AppState {
   return {
     ...state,
     sync: { coupleId, cursor: 0, base: {}, devices: {}, orphans: [] },
   };
 }
+
+/** 연결을 끊은 상태. 내용을 끝내 받지 못한 상대방의 답변은 뺀다. */
+export function withoutSync({ sync: _, ...state }: AppState): AppState {
+  return { ...state, answers: state.answers.filter((a) => !a.hidden) };
+}
+
+/** 아직 서버에 닿지 않은 기록인지. 연결하지 않았으면 언제나 false. */
+export const isUnsent = (state: AppState, kind: string, id: string) =>
+  Boolean(state.sync && !state.sync.base[recordKey(kind, id)]);
 
 /** 상대방의 공간에 들어갈 때, 서버에서 받은 기록만으로 상태를 만든다. */
 export function stateFromServer(
@@ -275,7 +287,7 @@ export function stateFromServer(
   responses: SyncResponse[]
 ): AppState | null {
   const blank = createEmptyState({ myName: "", partnerName: "", startedAt: "" });
-  let state = startSync(
+  let state = withSync(
     { ...blank, anniversaries: [], users: [] as unknown as AppState["users"] },
     coupleId
   );
@@ -307,6 +319,15 @@ export function addLocalRecords(shared: AppState, local: AppState): AppState {
         ? other
         : id;
 
+  // 같은 날 서로 다른 질문을 받았다면, 내 답변이 상대방의 질문에 붙지 않게 따로 둔다.
+  const prompts = new Map(shared.questions.map((q) => [q.id, q.prompt]));
+  const moved = new Map(
+    local.questions
+      .filter((q) => prompts.has(q.id) && prompts.get(q.id) !== q.prompt)
+      .map((q) => [q.id, `${q.id}-${person}`])
+  );
+  const answered = new Set(local.answers.map((a) => a.questionId));
+
   let next = shared;
   for (const kind of LIST_KEYS) {
     const records = listOf(shared, kind);
@@ -317,6 +338,13 @@ export function addLocalRecords(shared: AppState, local: AppState): AppState {
         const renamed = { ...record };
         for (const field of PERSON_FIELDS) {
           if (field in renamed) renamed[field] = rename(renamed[field]);
+        }
+        if (kind === "questions" && answered.has(record.id)) {
+          renamed.id = moved.get(record.id) ?? record.id;
+        }
+        if (kind === "answers") {
+          const question = record.questionId as string;
+          renamed.questionId = moved.get(question) ?? question;
         }
         return renamed;
       })

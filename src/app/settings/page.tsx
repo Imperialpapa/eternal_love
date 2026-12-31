@@ -12,40 +12,47 @@ import {
   Upload,
   User,
 } from "lucide-react";
+import { ConnectSection } from "@/components/couple/ConnectSection";
 import { CoupleConnectModal } from "@/components/couple/CoupleConnectModal";
 import { LanguageSwitch } from "@/components/ui/LanguageSwitch";
 import { saveFile } from "@/lib/browser";
-import { t } from "@/lib/language";
+import { plural, t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
+import { CAN_SYNC } from "@/lib/supabase/client";
+import { toServerError } from "@/lib/sync/api";
 import { cn, getTodayStr } from "@/lib/utils";
 import type { Visibility } from "@/types/domain";
 
-const FEATURE_STATUS = [
+const getFeatureStatus = (isConnected: boolean) => [
   {
-    label: () => t("기록 저장 위치", "Records are saved on"),
-    value: () => t("이 기기", "This device"),
+    label: t("기록 저장 위치", "Records are saved on"),
+    value: isConnected
+      ? t("이 기기 · 서버", "This device · server")
+      : t("이 기기", "This device"),
     ready: true,
   },
   {
-    label: () =>
-      t("홈 화면 설치 · 오프라인 실행", "Home Screen app · works offline"),
-    value: () => t("사용 가능", "Available"),
+    label: t("홈 화면 설치 · 오프라인 실행", "Home Screen app · works offline"),
+    value: t("사용 가능", "Available"),
     ready: true,
   },
   {
-    label: () => t("두 휴대폰 실시간 공유", "Sharing between two phones"),
-    value: () => t("준비 중", "Coming soon"),
+    label: t("두 휴대폰 실시간 공유", "Sharing between two phones"),
+    value: isConnected
+      ? t("사용 중", "On")
+      : CAN_SYNC
+        ? t("사용 가능", "Available")
+        : t("준비 중", "Coming soon"),
+    ready: CAN_SYNC,
+  },
+  {
+    label: t("Google 캘린더 자동 동기화", "Automatic Google Calendar sync"),
+    value: t("준비 중", "Coming soon"),
     ready: false,
   },
   {
-    label: () =>
-      t("Google 캘린더 자동 동기화", "Automatic Google Calendar sync"),
-    value: () => t("준비 중", "Coming soon"),
-    ready: false,
-  },
-  {
-    label: () => t("푸시 알림", "Push notifications"),
-    value: () => t("준비 중", "Coming soon"),
+    label: t("푸시 알림", "Push notifications"),
+    value: t("준비 중", "Coming soon"),
     ready: false,
   },
 ];
@@ -58,9 +65,11 @@ export default function SettingsPage() {
     updateCurrentUser,
     switchActiveUser,
     startOver,
+    leaveSpace,
     exportAllDataJson,
     importDataJson,
   } = useAppStore();
+  const isConnected = Boolean(state.sync);
 
   const [nickname, setNickname] = useState(currentUser.nickname);
   const [bio, setBio] = useState(currentUser.bio);
@@ -94,13 +103,21 @@ export default function SettingsPage() {
   };
 
   const handleDownloadBackup = async () => {
+    const { json, missingPhotos } = await exportAllDataJson();
     const saved = await saveFile(
       `our-days-backup-${getTodayStr()}.json`,
       "application/json",
-      exportAllDataJson()
+      json
     );
-    if (saved)
-      notify(t("백업 파일을 저장했습니다.", "The backup file is saved."));
+    if (!saved) return;
+    notify(
+      missingPhotos === 0
+        ? t("백업 파일을 저장했습니다.", "The backup file is saved.")
+        : t(
+            `백업 파일을 저장했지만, 아직 받지 못한 사진 ${missingPhotos}장은 빠졌어요.`,
+            `The backup file is saved without ${plural(missingPhotos, "photo")} not received yet.`
+          )
+    );
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -130,13 +147,35 @@ export default function SettingsPage() {
   const handleStartOver = async () => {
     if (
       !window.confirm(
-        t(
-          "이 기기의 기록을 모두 지우고 처음부터 시작할까요?\n백업하지 않은 기록은 되돌릴 수 없어요.",
-          "Delete all records on this device and start over?\nAnything you haven't backed up will be gone for good."
-        )
+        isConnected
+          ? t(
+              "이 기기의 연결을 끊고 기록을 모두 지울까요?\n연결된 다른 기기의 기록은 그대로 남아요. 연결된 기기가 이것뿐이면 서버의 기록도 지워져 되돌릴 수 없어요.",
+              "Disconnect this device and delete all records on it?\nOther connected devices keep theirs. If this is the only one, the copy on the server is deleted too and can't be restored."
+            )
+          : t(
+              "이 기기의 기록을 모두 지우고 처음부터 시작할까요?\n백업하지 않은 기록은 되돌릴 수 없어요.",
+              "Delete all records on this device and start over?\nAnything you haven't backed up will be gone for good."
+            )
       )
     ) {
       return;
+    }
+    if (isConnected) {
+      try {
+        await leaveSpace();
+      } catch (err) {
+        const reason = toServerError(err).describe();
+        if (
+          !window.confirm(
+            t(
+              `${reason}\n\n서버에 알리지 않고 이 기기의 기록만 지울까요?`,
+              `${reason}\n\nDelete the records on this device without telling the server?`
+            )
+          )
+        ) {
+          return;
+        }
+      }
     }
     try {
       await startOver();
@@ -193,16 +232,18 @@ export default function SettingsPage() {
                 )}
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={switchActiveUser}
-              className="shrink-0 text-xs font-semibold text-rosewood-600 hover:underline"
-            >
-              {t(
-                `${partnerUser.nickname} 시점으로 전환`,
-                `Switch to ${partnerUser.nickname}`
-              )}
-            </button>
+            {!isConnected && (
+              <button
+                type="button"
+                onClick={switchActiveUser}
+                className="shrink-0 text-xs font-semibold text-rosewood-600 hover:underline"
+              >
+                {t(
+                  `${partnerUser.nickname} 시점으로 전환`,
+                  `Switch to ${partnerUser.nickname}`
+                )}
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -297,6 +338,8 @@ export default function SettingsPage() {
         </form>
 
         <div className="space-y-6 lg:col-span-6">
+          {CAN_SYNC && <ConnectSection />}
+
           <section className="card-surface p-6 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -341,12 +384,12 @@ export default function SettingsPage() {
               </h2>
             </div>
             <ul className="space-y-2 text-xs text-warmgray-600">
-              {FEATURE_STATUS.map((item) => (
+              {getFeatureStatus(isConnected).map((item) => (
                 <li
-                  key={item.label()}
+                  key={item.label}
                   className="flex items-center justify-between gap-3"
                 >
-                  <span>{item.label()}</span>
+                  <span>{item.label}</span>
                   <span
                     className={cn(
                       "pill-badge shrink-0",
@@ -355,7 +398,7 @@ export default function SettingsPage() {
                         : "bg-amber-50 text-amber-700"
                     )}
                   >
-                    {item.value()}
+                    {item.value}
                   </span>
                 </li>
               ))}
@@ -373,10 +416,15 @@ export default function SettingsPage() {
           </h2>
         </div>
         <p className="text-xs leading-relaxed text-warmgray-600">
-          {t(
-            "모든 기록은 이 기기 안에만 저장되고 서버로 보내지 않아요. 앱을 지우거나 브라우저 데이터를 삭제하면 함께 사라지니 가끔 백업해 두세요. 백업 파일로 다른 기기에서 이어서 쓸 수도 있어요.",
-            "All records stay on this device and are never sent to a server. They disappear if you delete the app or clear your browser data, so save a backup now and then. You can also use the backup file to continue on another device."
-          )}
+          {isConnected
+            ? t(
+                "기록은 이 기기와 이 앱의 서버(Supabase)에 저장돼요. '나만 보기' 기록은 서버로 보내지 않으니 이 기기에만 있어요. 서버에 문제가 생길 때를 대비해 가끔 백업해 두세요.",
+                "Records are saved on this device and on this app's server (Supabase). “Only me” records are never sent, so they're only on this device. Save a backup now and then in case something happens to the server."
+              )
+            : t(
+                "모든 기록은 이 기기 안에만 저장되고 서버로 보내지 않아요. 앱을 지우거나 브라우저 데이터를 삭제하면 함께 사라지니 가끔 백업해 두세요. 백업 파일로 다른 기기에서 이어서 쓸 수도 있어요.",
+                "All records stay on this device and are never sent to a server. They disappear if you delete the app or clear your browser data, so save a backup now and then. You can also use the backup file to continue on another device."
+              )}
         </p>
         <div className="flex flex-wrap gap-3">
           <button onClick={handleDownloadBackup} className="btn-primary text-xs">
@@ -384,7 +432,16 @@ export default function SettingsPage() {
             {t("백업 파일 저장", "Save a backup file")}
           </button>
           <button
-            onClick={() => importRef.current?.click()}
+            onClick={() =>
+              isConnected
+                ? window.alert(
+                    t(
+                      "두 휴대폰이 연결된 동안에는 백업 파일을 불러올 수 없어요. 먼저 '이 기기의 연결 끊기'를 눌러 주세요.",
+                      "You can't open a backup file while your phones are connected. Tap “Disconnect this device” first."
+                    )
+                  )
+                : importRef.current?.click()
+            }
             className="btn-secondary text-xs"
           >
             <Upload className="h-4 w-4" />

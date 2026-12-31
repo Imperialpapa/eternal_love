@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Heart, Smartphone, X } from "lucide-react";
 import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
+import { CAN_SYNC } from "@/lib/supabase/client";
 import { getTodayStr } from "@/lib/utils";
 
 export function CoupleConnectModal({ onClose }: { onClose: () => void }) {
@@ -82,15 +84,31 @@ export function CoupleConnectModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <div className="mt-4 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-warmgray-700">
-          <Smartphone className="h-4 w-4 shrink-0 text-amber-700" />
-          <p>
-            {t(
-              "초대 코드로 두 휴대폰을 연결하는 기능은 아직 준비 중이에요. 지금은 이 기기에만 저장되고, 시점 전환 버튼으로 두 사람의 기록을 함께 남길 수 있어요.",
-              "Connecting two phones with an invite code isn't ready yet. For now everything is saved on this device only, and you can both write here by switching person."
-            )}
-          </p>
-        </div>
+        {!state.sync && (
+          <div className="mt-4 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-warmgray-700">
+            <Smartphone className="h-4 w-4 shrink-0 text-amber-700" />
+            <p>
+              {t(
+                "지금은 이 기기에만 저장되고, 시점 전환 버튼으로 두 사람의 기록을 함께 남길 수 있어요.",
+                "For now everything is saved on this device only, and you can both write here by switching person."
+              )}{" "}
+              {CAN_SYNC ? (
+                <Link
+                  href="/settings"
+                  onClick={onClose}
+                  className="font-semibold text-rosewood-600 underline"
+                >
+                  {t("설정에서 두 휴대폰 연결하기", "Connect two phones in Settings")}
+                </Link>
+              ) : (
+                t(
+                  "초대 코드로 두 휴대폰을 연결하는 기능은 아직 준비 중이에요.",
+                  "Connecting two phones with an invite code isn't ready yet."
+                )
+              )}
+            </p>
+          </div>
+        )}
 
         <button type="submit" className="btn-primary mt-5 w-full">
           {t("저장", "Save")}

@@ -65,22 +65,30 @@ async function transact<T>(
   }
 }
 
+/** 바뀐 사진이 없으면 받은 상태를 그대로 돌려준다. */
 function mapPhotos(
   state: AppState,
   convert: (photo: string) => string
 ): AppState {
-  return {
+  let changed = false;
+  const track = (photo: string) => {
+    const converted = convert(photo);
+    changed ||= converted !== photo;
+    return converted;
+  };
+  const mapped = {
     ...state,
     memories: state.memories.map((memory) => ({
       ...memory,
-      photos: memory.photos.map(convert),
+      photos: memory.photos.map(track),
     })),
     messages: state.messages.map((message) =>
       message.attachmentUrl
-        ? { ...message, attachmentUrl: convert(message.attachmentUrl) }
+        ? { ...message, attachmentUrl: track(message.attachmentUrl) }
         : message
     ),
   };
+  return changed ? mapped : state;
 }
 
 /** 기록에 적힌 사진의 키를 모두 모은다. */
@@ -129,12 +137,17 @@ export async function getPhoto(key: string): Promise<string | undefined> {
   );
 }
 
-/** 이 기기에 있는 사진의 키 */
-export async function getStoredPhotoKeys(): Promise<Set<string>> {
+async function getStoredPhotoKeys(): Promise<Set<string>> {
   const stored = await transact("readonly", (_, photoStore) =>
     result(photoStore.getAllKeys())
   );
   return new Set([...unsavedPhotos.keys(), ...stored.map(String)]);
+}
+
+/** 기록에는 있지만 이 기기에 아직 도착하지 않은 사진의 키 */
+export async function getMissingPhotoKeys(state: AppState): Promise<string[]> {
+  const stored = await getStoredPhotoKeys();
+  return [...photoKeysIn(state)].filter((key) => !stored.has(key));
 }
 
 const photoListeners = new Map<string, Set<() => void>>();
@@ -172,6 +185,15 @@ export const sessionStorage = {
       app.delete(key);
     }),
 };
+
+/** 이 기기의 로그인을 지운다. 인터넷이 없어도 된다. */
+export function clearSession(): Promise<void> {
+  return transact("readwrite", async (app) => {
+    for (const key of await result(app.getAllKeys())) {
+      if (key !== STATE_KEY && key !== SAVED_AT_KEY) app.delete(key);
+    }
+  });
+}
 
 /** 저장본을 읽는다. 저장한 적이 없으면 null, 읽지 못하면 예외를 던진다. */
 export async function loadState(): Promise<unknown> {
@@ -241,6 +263,8 @@ export async function hasNewerState(): Promise<boolean> {
 }
 
 export async function clearState(): Promise<void> {
+  // 저장을 기다리던 상태가 지운 뒤에 다시 쓰이지 않게 한다.
+  pending = null;
   await transact("readwrite", async (app, photoStore) => {
     app.clear();
     photoStore.clear();

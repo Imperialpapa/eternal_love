@@ -25,6 +25,10 @@ import { describeNotification } from "@/lib/notifications";
 import { useAppStore } from "@/lib/store";
 import { cn, getDaysTogether } from "@/lib/utils";
 import { CoupleConnectModal } from "@/components/couple/CoupleConnectModal";
+import {
+  SyncStatusLabel,
+  SyncStatusLink,
+} from "@/components/couple/SyncStatusLabel";
 import { Onboarding } from "@/components/onboarding/Onboarding";
 
 const NAV_ITEMS = [
@@ -146,6 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     currentUser,
     partnerUser,
     unreadNotificationsCount,
+    syncStatus,
     switchActiveUser,
     markNotificationRead,
     markAllNotificationsRead,
@@ -209,7 +214,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {state.couple.coupleName}
             </p>
             <div className="mt-2 flex items-center justify-between text-[11px] text-warmgray-500">
-              <span>{t("이 기기에만 저장", "Saved on this device only")}</span>
+              {state.sync ? (
+                <Link href="/settings" className="hover:underline">
+                  <SyncStatusLabel />
+                </Link>
+              ) : (
+                <span>{t("이 기기에만 저장", "Saved on this device only")}</span>
+              )}
               <button
                 onClick={() => setCoupleInfoOpen(true)}
                 className="font-semibold text-rosewood-600 hover:underline"
@@ -247,7 +258,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* Active User Switcher (Demo / Dual perspective testing) */}
-        <div className="p-4 border-t border-cream-200/80 space-y-2.5">
+        <div
+          className={cn(
+            "p-4 border-t border-cream-200/80 space-y-2.5",
+            state.sync && "hidden"
+          )}
+        >
           <button
             onClick={switchActiveUser}
             className="w-full flex items-center justify-between rounded-2xl border border-cream-300 bg-cream-50 px-3.5 py-2.5 text-left transition hover:bg-cream-100"
@@ -321,14 +337,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* Quick Right Actions */}
             <div className="flex items-center gap-2">
-              <button
-                onClick={switchActiveUser}
-                className="lg:hidden inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-2.5 py-1.5 text-xs font-medium text-warmgray-700"
-                title={t("파트너 시점 전환", "Switch person")}
-              >
-                <span>{currentUser.avatarEmoji}</span>
-                <Repeat2 className="h-3.5 w-3.5 text-rosewood-500" />
-              </button>
+              {state.sync ? (
+                <SyncStatusLink className="lg:hidden" />
+              ) : (
+                <button
+                  onClick={switchActiveUser}
+                  className="lg:hidden inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-2.5 py-1.5 text-xs font-medium text-warmgray-700"
+                  title={t("파트너 시점 전환", "Switch person")}
+                >
+                  <span>{currentUser.avatarEmoji}</span>
+                  <Repeat2 className="h-3.5 w-3.5 text-rosewood-500" />
+                </button>
+              )}
 
               <button
                 onClick={() => setCoupleInfoOpen(true)}
@@ -391,6 +411,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </p>
           </div>
         )}
+
+        {state.sync &&
+          (syncStatus.kind === "lost" || syncStatus.kind === "error") && (
+            <Link
+              href="/settings"
+              role="alert"
+              className="flex items-start gap-2.5 border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-warmgray-800"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <span>
+                {syncStatus.describe?.()}{" "}
+                <span className="font-semibold underline">
+                  {t("설정에서 확인하기", "Check Settings")}
+                </span>
+              </span>
+            </Link>
+          )}
 
         {/* 시점이나 기록이 통째로 바뀌면 양식에 이전 사람의 값이 남지 않도록 새로 그린다. */}
         <main

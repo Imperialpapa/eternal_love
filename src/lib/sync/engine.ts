@@ -1,34 +1,34 @@
 import type { AppState, SyncState } from "@/types/domain";
-import {
-  getPhoto,
-  getStoredPhotoKeys,
-  photoKeysIn,
-  receivePhoto,
-} from "@/lib/storage";
+import { plural, t } from "@/lib/language";
+import { getMissingPhotoKeys, getPhoto, receivePhoto } from "@/lib/storage";
 import {
   ServerError,
   deletePhotos,
   downloadPhoto,
   listen,
   sync,
+  toServerError,
   uploadPhoto,
   type Channel,
 } from "@/lib/sync/api";
 import {
   applyRemote,
   collectChanges,
+  isSame,
   photoKeysOf,
   recordKey,
   type Change,
 } from "@/lib/sync/records";
 
 /**
- * connecting: 처음 맞추는 중 / synced: 서버와 같음 / offline: 서버에 닿지 못함
- * lost: 서버에서 이 기기의 연결이 끊어짐 / error: 서버가 거절함
+ * connecting: 처음 맞추는 중 / synced: 서버와 같음 / photos: 사진을 옮기는 중
+ * offline: 서버에 닿지 못함 / lost: 서버에서 이 기기의 연결이 끊어짐
+ * error: 사용자가 알아야 할 문제가 있음
  */
 export interface SyncStatus {
-  kind: "connecting" | "synced" | "offline" | "lost" | "error";
-  message?: string;
+  kind: "connecting" | "synced" | "photos" | "offline" | "lost" | "error";
+  /** 화면에 덧붙일 설명. 보여 줄 때의 언어로 만든다. */
+  describe?: () => string;
 }
 
 interface Host {
@@ -47,6 +47,8 @@ export interface SyncEngine {
 
 const COLLECT_MS = 250;
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000];
+/** 사진은 크므로, 서버가 받지 못할 때 휴대폰 데이터를 낭비하지 않게 더 뜸하게 다시 한다. */
+const PHOTO_RETRY_MS = [5_000, 30_000, 120_000, 600_000];
 const CHECK_MS = 10_000;
 /** 새 기록 알림이 살아 있어도 가끔은 직접 확인한다. */
 const LIVE_CHECK_MS = 60_000;
@@ -55,10 +57,10 @@ const MAX_BATCH_CHARS = 500_000;
 const PHOTOS_AT_ONCE = 3;
 
 /**
- * 이 기기와 서버의 기록을 계속 맞춘다.
+ * 이 기기와 서버의 기록을 계속 맞춘다. 창을 여러 개 열었어도 한 창에서만 돌려야 한다(store.tsx).
  * 기록은 한 번에 한 요청씩 주고받고, 사진은 따로 옮겨 큰 사진이 메시지를 막지 않게 한다.
  */
-export function startSync(host: Host): SyncEngine {
+export function startEngine(host: Host): SyncEngine {
   const { coupleId } = host.getState().sync as SyncState;
   /** 서버에 있다고 확인한 사진 */
   const uploaded = new Set<string>();
@@ -69,20 +71,35 @@ export function startSync(host: Host): SyncEngine {
 
   let stopped = false;
   let running = false;
+  /** 맞추는 동안 다시 맞춰 달라는 부탁을 받았는지 */
+  let runAgain = false;
   let serverFull = false;
+  let phoneFull = false;
+  /** 서버가 사진을 거절한 까닭 */
+  let photoProblem: ServerError | null = null;
+  let photosToReceive = 0;
   let failures = 0;
+  /** 앱을 다시 보거나 인터넷이 이어질 때마다 커진다. 실패해서 쉬던 일도 바로 다시 한다. */
+  let attempt = 0;
   let batchSize = MAX_BATCH;
   let lastCheck = 0;
   /** 다른 기기가 저장했다고 실시간으로 들은 번호와, 그중 확인을 시작한 번호 */
   let announced = 0;
   let checked = 0;
-  let timer = 0;
+  let retryTimer = 0;
+  let collectTimer = 0;
   let channel: Channel | null = null;
 
   const syncState = () => host.getState().sync;
   const cursor = () => syncState()?.cursor ?? 0;
   /** 기다리는 사이 연결을 끊었으면 늦게 온 응답을 버린다. */
   const isCurrent = () => !stopped && syncState()?.coupleId === coupleId;
+  const isVisible = () => document.visibilityState === "visible";
+
+  const isUnsendable = ({ kind, id, data }: Change): boolean => {
+    const key = recordKey(kind, id);
+    return unsendable.has(key) && isSame(unsendable.get(key), data);
+  };
 
   const photosToUpload = (change: Change): string[] => {
     const known = new Set(
@@ -97,7 +114,7 @@ export function startSync(host: Host): SyncEngine {
   const sendableChanges = (): Change[] =>
     collectChanges(host.getState()).filter(
       (change) =>
-        unsendable.get(recordKey(change.kind, change.id)) !== change.data &&
+        !isUnsendable(change) &&
         (!serverFull || !change.data) &&
         photosToUpload(change).length === 0
     );
@@ -152,54 +169,87 @@ export function startSync(host: Host): SyncEngine {
   async function run(): Promise<void> {
     if (running || !isCurrent()) return;
     running = true;
+    runAgain = false;
     serverFull = false;
     checked = announced;
-    window.clearTimeout(timer);
+    window.clearTimeout(retryTimer);
     try {
       await exchange();
       failures = 0;
       lastCheck = Date.now();
+      report();
     } catch (err) {
-      if (!isCurrent()) return;
-      const { kind, message } =
-        err instanceof ServerError
-          ? err
-          : new ServerError("refused", `동기화하지 못했어요. (${String(err)})`);
-      host.onStatus({
-        kind: kind === "offline" || kind === "lost" ? kind : "error",
-        message,
-      });
-      timer = window.setTimeout(run, RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
+      const { kind, describe } = toServerError(err);
+      if (isCurrent()) {
+        const known = kind === "offline" || kind === "lost";
+        host.onStatus({ kind: known ? kind : "error", describe });
+        if (kind !== "lost") {
+          const wait = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)];
+          retryTimer = window.setTimeout(run, wait);
+        }
+      }
       failures += 1;
-      return;
     } finally {
       running = false;
     }
-    if (!isCurrent()) return;
-    host.onStatus(describeSuccess());
-    void uploadPhotos();
-    void downloadPhotos();
-    void openChannel();
-    // 마무리하는 사이에 생긴 변경과 알림을 놓치지 않는다.
-    const wasAnnounced = announced > checked && announced > cursor();
-    if (wasAnnounced || sendableChanges().length > 0) void run();
+    if (failures === 0) {
+      moveTheRest();
+      // 마무리하는 사이에 생긴 변경과 알림을 놓치지 않는다.
+      const wasAnnounced = announced > checked && announced > cursor();
+      runAgain ||= wasAnnounced || sendableChanges().length > 0;
+    }
+    if (runAgain) void run();
   }
 
-  const describeSuccess = (): SyncStatus => {
+  const currentStatus = (): SyncStatus => {
     if (serverFull) {
       return {
         kind: "error",
-        message:
-          "서버의 저장 공간이 가득 차서 새 기록을 보내지 못해요. 필요 없는 기록을 지워 주세요.",
+        describe: () =>
+          t(
+            "서버의 저장 공간이 가득 차서 새 기록을 보내지 못해요. 필요 없는 기록을 지워 주세요.",
+            "The server is out of space, so new records can't be sent. Please delete some you don't need."
+          ),
       };
     }
-    if (unsendable.size > 0) {
+    const unsent = collectChanges(host.getState());
+    const stuck = unsent.filter(isUnsendable).length;
+    if (stuck > 0) {
       return {
         kind: "error",
-        message: `기록 ${unsendable.size}개는 너무 커서 보내지 못했어요. 이 휴대폰에는 남아 있어요.`,
+        describe: () =>
+          t(
+            `기록 ${stuck}개는 너무 커서 보내지 못했어요. 이 휴대폰에는 남아 있어요.`,
+            `${plural(stuck, "record")} too big to send. Still saved on this phone.`
+          ),
+      };
+    }
+    if (phoneFull) {
+      return {
+        kind: "error",
+        describe: () =>
+          t(
+            "이 휴대폰의 저장 공간이 부족해서 상대방의 사진을 받지 못했어요. 공간을 비우고 앱을 다시 열어 주세요.",
+            "This phone is out of space, so your partner's photos can't be saved. Free up some space and reopen the app."
+          ),
+      };
+    }
+    if (photoProblem) return { kind: "error", describe: photoProblem.describe };
+    const photosToSend = new Set(unsent.flatMap(photosToUpload)).size;
+    const photosLeft = photosToSend + photosToReceive;
+    if (photosLeft > 0) {
+      return {
+        kind: "photos",
+        describe: () =>
+          t(`사진 ${photosLeft}장 남음`, `${plural(photosLeft, "photo")} left`),
       };
     }
     return { kind: "synced" };
+  };
+
+  /** 서버에 닿지 못하고 있다면 그 상태를 그대로 둔다. */
+  const report = () => {
+    if (isCurrent() && failures === 0) host.onStatus(currentStatus());
   };
 
   /** 여러 장을 조금씩 나눠 옮긴다. */
@@ -207,26 +257,48 @@ export function startSync(host: Host): SyncEngine {
     keys: string[],
     move: (key: string) => Promise<void>
   ): Promise<void> {
+    if (keys.length === 0) return;
     const queue = [...keys];
+    photoProblem = null;
     await Promise.all(
       Array.from({ length: PHOTOS_AT_ONCE }, async () => {
         for (let key = queue.shift(); key && isCurrent(); key = queue.shift()) {
-          await move(key);
+          await move(key).catch((err) => {
+            queue.length = 0;
+            // 인터넷이 끊긴 것은 기록을 맞출 때 알린다.
+            const problem = toServerError(err);
+            if (problem.kind !== "offline") photoProblem = problem;
+            report();
+            throw err;
+          });
+          report();
         }
       })
     );
   }
 
-  /** 이미 돌고 있으면 겹쳐 시작하지 않는다. 실패하면 다음 확인 때 이어서 한다. */
+  /** 겹쳐 시작하지 않고, 실패하면 점점 길게 쉬었다가 다시 한다. */
   const oneAtATime = (work: () => Promise<void>) => {
     let active = false;
+    let failed = 0;
+    let waitUntil = 0;
+    let seenAttempt = attempt;
     return async () => {
-      if (active || !isCurrent()) return;
+      if (seenAttempt !== attempt) {
+        seenAttempt = attempt;
+        failed = 0;
+        waitUntil = 0;
+      }
+      if (active || !isCurrent() || Date.now() < waitUntil) return;
       active = true;
       try {
         await work();
+        failed = 0;
       } catch {
         // 기록과 사진 표시는 그대로 남아 있어 다시 시도할 수 있다.
+        const wait = PHOTO_RETRY_MS[Math.min(failed, PHOTO_RETRY_MS.length - 1)];
+        waitUntil = Date.now() + wait;
+        failed += 1;
       } finally {
         active = false;
       }
@@ -262,15 +334,29 @@ export function startSync(host: Host): SyncEngine {
   });
 
   const downloadPhotos = oneAtATime(async () => {
-    const stored = await getStoredPhotoKeys();
-    const wanted = [...photoKeysIn(host.getState())].filter(
-      (key) => !stored.has(key) && !missing.has(key)
-    );
-    await eachPhoto(wanted, async (key) => {
-      const photo = await downloadPhoto(coupleId, key);
-      if (photo) await receivePhoto(key, photo);
-      else missing.add(key);
-    });
+    while (isCurrent() && !phoneFull) {
+      // 키가 만든 시각으로 시작하므로, 뒤집으면 최근 사진부터 받는다.
+      const wanted = (await getMissingPhotoKeys(host.getState()))
+        .filter((key) => !missing.has(key))
+        .sort()
+        .reverse();
+      photosToReceive = wanted.length;
+      report();
+      if (wanted.length === 0) return;
+      await eachPhoto(wanted, async (key) => {
+        const photo = await downloadPhoto(coupleId, key);
+        if (!isCurrent()) return;
+        if (!photo) missing.add(key);
+        else {
+          await receivePhoto(key, photo).catch((err) => {
+            // 저장하지 못할 사진을 계속 다시 받지 않는다.
+            phoneFull = true;
+            throw err;
+          });
+        }
+        photosToReceive -= 1;
+      });
+    }
   });
 
   const openChannel = oneAtATime(async () => {
@@ -287,25 +373,29 @@ export function startSync(host: Host): SyncEngine {
     else opened.stop();
   });
 
-  const check = () => {
-    if (document.visibilityState !== "visible" || failures > 0) return;
+  /** 기록을 맞춘 뒤에 하는 일 */
+  const moveTheRest = () => {
+    void uploadPhotos();
+    void downloadPhotos();
+    void openChannel();
+  };
+
+  const checkTimer = window.setInterval(() => {
+    if (!isVisible() || failures > 0) return;
+    moveTheRest();
     const wait = channel?.isLive() ? LIVE_CHECK_MS : CHECK_MS;
     if (Date.now() - lastCheck >= wait) void run();
-  };
-  const checkTimer = window.setInterval(check, CHECK_MS);
+  }, CHECK_MS);
 
   const syncNow = () => {
+    attempt += 1;
     failures = 0;
-    void run();
+    if (running) runAgain = true;
+    else void run();
   };
-  // 다시 열면 바로 받고, 닫을 때는 아직 보내지 못한 것이 있으면 바로 보낸다.
+  // 화면을 닫을 때 아직 보내지 못한 것이 있으면 바로 보낸다.
   const onVisibilityChange = () => {
-    if (
-      document.visibilityState === "visible" ||
-      sendableChanges().length > 0
-    ) {
-      syncNow();
-    }
+    if (!isVisible() && sendableChanges().length > 0) syncNow();
   };
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("online", syncNow);
@@ -314,8 +404,8 @@ export function startSync(host: Host): SyncEngine {
   return {
     notifyChange: () => {
       if (running || collectChanges(host.getState()).length === 0) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
+      window.clearTimeout(collectTimer);
+      collectTimer = window.setTimeout(() => {
         void uploadPhotos();
         if (sendableChanges().length > 0) void run();
       }, COLLECT_MS);
@@ -323,7 +413,8 @@ export function startSync(host: Host): SyncEngine {
     syncNow,
     stop: () => {
       stopped = true;
-      window.clearTimeout(timer);
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(collectTimer);
       window.clearInterval(checkTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", syncNow);

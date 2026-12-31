@@ -293,10 +293,12 @@ export default function PlacesPage() {
                     )}
                     {place.status === "proposed" && !canApprove && (
                       <span className="text-[11px] text-amber-700">
-                        {t(
-                          "상대방 확인 대기 중 (시점 전환 버튼으로 승인할 수 있어요)",
-                          "Waiting for your partner (switch person to approve it)"
-                        )}
+                        {state.sync
+                          ? t("상대방 확인 대기 중", "Waiting for your partner")
+                          : t(
+                              "상대방 확인 대기 중 (시점 전환 버튼으로 승인할 수 있어요)",
+                              "Waiting for your partner (switch person to approve it)"
+                            )}
                       </span>
                     )}
                     {place.status === "wishlist" && (

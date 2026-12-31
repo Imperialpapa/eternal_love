@@ -2,6 +2,12 @@ import { addDays, format, subDays, subMonths, subYears } from "date-fns";
 import { t } from "@/lib/language";
 import type { AppState } from "@/types/domain";
 
+const SAMPLE_COUPLE_ID = "couple-our-days-01";
+
+/** 샘플로 둘러보기 시작한 공간인지 */
+export const isSampleSpace = (state: AppState) =>
+  state.couple.id === SAMPLE_COUPLE_ID;
+
 /**
  * 로컬 SVG 아트워크 데이터 URL 생성 (오프라인/데모에서도 깨지지 않는 감성 사진 카드)
  */
@@ -84,7 +90,7 @@ export function createInitialSeedState(): AppState {
       },
     ],
     couple: {
-      id: "couple-our-days-01",
+      id: SAMPLE_COUPLE_ID,
       coupleName: t("민준 ♥ 서연의 OUR DAYS", "Minjun ♥ Seoyeon's OUR DAYS"),
       startedAt: coupleStart,
       inviteCode: "OUR-LOVE26",

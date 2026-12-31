@@ -18,8 +18,9 @@ import {
   Wallet,
 } from "lucide-react";
 import { EmptyHint } from "@/components/ui/EmptyHint";
+import { Photo } from "@/components/ui/Photo";
 import { t } from "@/lib/language";
-import { describeQuestion } from "@/lib/questions";
+import { describeQuestion, getTodayQuestion } from "@/lib/questions";
 import { useAppStore } from "@/lib/store";
 import {
   MOOD_META,
@@ -74,14 +75,16 @@ export default function HomePage() {
   const [moodSaved, setMoodSaved] = useState(false);
 
   // Today's question
-  const todayQuestion = state.questions[0];
+  const todayQuestion = getTodayQuestion(state, today);
   const myAnswer = state.answers.find(
     (a) => a.questionId === todayQuestion?.id && a.userId === currentUser.id
   );
   const partnerAnswer = state.answers.find(
     (a) => a.questionId === todayQuestion?.id && a.userId === partnerUser.id
   );
-  const bothAnswered = Boolean(myAnswer && partnerAnswer);
+  const bothAnswered = Boolean(
+    myAnswer && partnerAnswer && !partnerAnswer.hidden
+  );
   const [quickAnswer, setQuickAnswer] = useState("");
 
   // Next auto anniversary
@@ -454,10 +457,15 @@ export default function HomePage() {
                     {t("내 답변을 제출했어요!", "Your answer is in!")}
                   </p>
                   <p className="mt-1 text-xs">
-                    {t(
-                      `${partnerUser.nickname}님이 답변을 완료하면 서로의 이야기가 자동으로 열립니다.`,
-                      `You'll see each other's answers as soon as ${partnerUser.nickname} answers.`
-                    )}
+                    {partnerAnswer
+                      ? t(
+                          `인터넷에 연결되면 ${partnerUser.nickname}님의 답변이 열려요.`,
+                          `${partnerUser.nickname}'s answer opens once you're online.`
+                        )
+                      : t(
+                          `${partnerUser.nickname}님이 답변을 완료하면 서로의 이야기가 자동으로 열립니다.`,
+                          `You'll see each other's answers as soon as ${partnerUser.nickname} answers.`
+                        )}
                   </p>
                 </div>
               ) : (
@@ -599,7 +607,7 @@ export default function HomePage() {
               className="mt-4 flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/80 via-rosewood-50/50 to-cream-50 p-3.5 transition hover:shadow-xs"
             >
               {timeTravelMemory.photos[0] && (
-                <img
+                <Photo
                   src={timeTravelMemory.photos[0]}
                   alt={timeTravelMemory.title}
                   className="h-24 w-full sm:w-32 rounded-xl object-cover shrink-0"
@@ -645,7 +653,7 @@ export default function HomePage() {
               >
                 {mem.photos[0] && (
                   <div className="aspect-[16/10] overflow-hidden bg-cream-100">
-                    <img
+                    <Photo
                       src={mem.photos[0]}
                       alt={mem.title}
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-105"

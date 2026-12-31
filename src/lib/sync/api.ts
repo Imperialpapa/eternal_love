@@ -1,74 +1,121 @@
 import type { AuthError, PostgrestError } from "@supabase/supabase-js";
+import { t } from "@/lib/language";
+import { clearSession } from "@/lib/storage";
 import { getSupabase } from "@/lib/supabase/client";
 import { toJson, type Change, type SyncResponse } from "@/lib/sync/records";
 
 /**
  * offline: 서버에 닿지 못함 / lost: 이 기기의 연결이 서버에서 끊어짐
  * badData: 보낸 기록을 서버가 저장할 수 없음 / full: 서버 저장 공간이 가득 참
- * refused: 그 밖에 서버가 거절함(message를 그대로 보여 준다)
+ * refused: 그 밖에 서버가 거절함
  */
 type ServerErrorKind = "offline" | "lost" | "badData" | "full" | "refused";
 
 export class ServerError extends Error {
   constructor(
     readonly kind: ServerErrorKind,
-    message: string
+    /** 화면에 보여 줄 설명. 보여 줄 때의 언어로 만든다. */
+    readonly describe: () => string
   ) {
-    super(message);
+    super(describe());
   }
 }
 
-const OFFLINE_MESSAGE =
-  "서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
-const LOST_MESSAGE = "이 휴대폰의 연결이 끊어졌어요.";
+/** 무엇이 던져졌든 화면에 보여 줄 수 있는 오류로 바꾼다. */
+export function toServerError(err: unknown): ServerError {
+  if (err instanceof ServerError) return err;
+  return new ServerError("refused", () =>
+    t(
+      `뜻밖의 문제가 생겼어요. (${String(err)})`,
+      `Something unexpected happened. (${String(err)})`
+    )
+  );
+}
+
+const offline = () =>
+  new ServerError("offline", () =>
+    t(
+      "서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
+      "The server can't be reached. Check your internet connection and try again."
+    )
+  );
+
+const lost = () =>
+  new ServerError("lost", () =>
+    t(
+      "이 휴대폰의 연결이 끊어졌어요.",
+      "This phone is no longer connected."
+    )
+  );
 
 /** SQL 함수가 보내는 오류(supabase/migrations) */
-const MESSAGES: Record<string, string> = {
-  bad_code: "초대 코드가 맞지 않거나 24시간이 지났어요. 새 코드를 받아 주세요.",
-  same_device:
-    "이 휴대폰에서 만든 상대방용 코드예요. 상대방 휴대폰에서 입력해 주세요.",
+const DATABASE_ERRORS: Record<string, () => string> = {
+  bad_code: () =>
+    t(
+      "초대 코드가 맞지 않아요. 이미 썼거나 24시간이 지난 코드라면 새로 받아 주세요.",
+      "This invite code doesn't work. If it was already used or is older than 24 hours, ask for a new one."
+    ),
+  same_device: () =>
+    t(
+      "이 휴대폰에서 만든 상대방용 코드예요. 상대방 휴대폰에서 입력해 주세요.",
+      "This code was made on this phone for your partner. Enter it on their phone."
+    ),
 };
 
 function fromAuthError(error: AuthError): ServerError {
-  if (error.name === "AuthRetryableFetchError") {
-    return new ServerError("offline", OFFLINE_MESSAGE);
-  }
+  if (error.name === "AuthRetryableFetchError") return offline();
   if (error.code === "anonymous_provider_disabled") {
-    return new ServerError(
-      "refused",
-      "서버에서 새 기기 등록이 꺼져 있어요. Supabase의 Authentication 설정에서 익명 로그인을 켜 주세요."
+    return new ServerError("refused", () =>
+      t(
+        "서버에서 새 기기 등록이 꺼져 있어요. Supabase의 Authentication 설정에서 익명 로그인을 켜 주세요.",
+        "The server doesn't accept new devices. Turn on anonymous sign-ins in Supabase under Authentication."
+      )
     );
   }
   if (error.status === 429) {
-    return new ServerError(
-      "refused",
-      "잠깐 사이에 너무 많이 시도했어요. 한 시간 뒤에 다시 해 주세요."
+    return new ServerError("refused", () =>
+      t(
+        "잠깐 사이에 너무 많이 시도했어요. 한 시간 뒤에 다시 해 주세요.",
+        "Too many attempts. Please try again in an hour."
+      )
     );
   }
-  return new ServerError("refused", `로그인하지 못했어요. (${error.message})`);
+  return new ServerError("refused", () =>
+    t(
+      `로그인하지 못했어요. (${error.message})`,
+      `Signing in failed. (${error.message})`
+    )
+  );
 }
 
 function fromDatabaseError(error: PostgrestError, status: number): ServerError {
-  if (status === 0) return new ServerError("offline", OFFLINE_MESSAGE);
-  if (error.message === "not_connected") {
-    return new ServerError("lost", LOST_MESSAGE);
-  }
+  if (status === 0) return offline();
+  if (error.message === "not_connected") return lost();
   if (error.message === "full") {
-    return new ServerError("full", "서버의 저장 공간이 가득 찼어요.");
-  }
-  if (/^2[23]/.test(error.code)) {
-    return new ServerError("badData", error.message);
-  }
-  if (error.code === "PGRST202") {
-    return new ServerError(
-      "refused",
-      "서버 준비가 끝나지 않았어요. Supabase의 SQL Editor에서 supabase/migrations의 파일을 실행해 주세요."
+    return new ServerError("full", () =>
+      t("서버의 저장 공간이 가득 찼어요.", "The server is out of space.")
     );
   }
+  if (/^2[23]/.test(error.code)) {
+    return new ServerError("badData", () => error.message);
+  }
+  if (error.code === "PGRST202") {
+    return new ServerError("refused", () =>
+      t(
+        "서버 준비가 끝나지 않았어요. Supabase의 SQL Editor에서 supabase/migrations의 파일을 실행해 주세요.",
+        "The server isn't set up yet. Run the file in supabase/migrations in Supabase's SQL Editor."
+      )
+    );
+  }
+  const details = `${status} ${error.message.slice(0, 100)}`;
   return new ServerError(
     "refused",
-    MESSAGES[error.message] ??
-      `서버에 문제가 생겼어요. (${status} ${error.message.slice(0, 100)})`
+    DATABASE_ERRORS[error.message] ??
+      (() =>
+        t(
+          `서버에 문제가 생겼어요. (${details})`,
+          `The server has a problem. (${details})`
+        ))
   );
 }
 
@@ -78,20 +125,22 @@ async function call<T>(
   args: Record<string, unknown> = {}
 ): Promise<T> {
   const supabase = await getSupabase().catch(() => {
-    throw new ServerError("offline", OFFLINE_MESSAGE);
+    throw offline();
   });
-  // 로그인 갱신에 실패한 채 부르면 '권한 없음'이 되어 연결이 끊긴 것과 구별할 수 없다.
-  const { data: auth, error: authError } = await supabase.auth.getSession();
-  if (authError?.name === "AuthRetryableFetchError") {
-    throw fromAuthError(authError);
-  }
-  if (!auth.session) throw new ServerError("lost", LOST_MESSAGE);
+  for (let retried = false; ; retried = true) {
+    // 로그인 갱신에 실패한 채 부르면 '권한 없음'이 되어 연결이 끊긴 것과 구별할 수 없다.
+    const { data: auth, error: authError } = await supabase.auth.getSession();
+    if (authError?.name === "AuthRetryableFetchError") {
+      throw fromAuthError(authError);
+    }
+    if (!auth.session) throw lost();
 
-  const { data, error, status } = await supabase.rpc(name, args);
-  if (!error) return data as T;
-  // 휴대폰 시계가 틀리면 만료된 로그인을 쓰고 있을 수 있다. 다음 시도를 위해 갱신한다.
-  if (status === 401) await supabase.auth.refreshSession();
-  throw fromDatabaseError(error, status);
+    const { data, error, status } = await supabase.rpc(name, args);
+    if (!error) return data as T;
+    // 휴대폰 시계가 틀리면 만료된 로그인을 쓰고 있을 수 있다. 갱신해서 한 번 더 부른다.
+    if (status !== 401 || retried) throw fromDatabaseError(error, status);
+    await supabase.auth.refreshSession();
+  }
 }
 
 export function sync(since: number, changes: Change[]): Promise<SyncResponse> {
@@ -101,7 +150,7 @@ export function sync(since: number, changes: Change[]): Promise<SyncResponse> {
 /** 이 기기의 계정이 없으면 만든다. 이메일이나 비밀번호는 쓰지 않는다. */
 async function signIn(): Promise<void> {
   const supabase = await getSupabase().catch(() => {
-    throw new ServerError("offline", OFFLINE_MESSAGE);
+    throw offline();
   });
   const { data, error: refreshError } = await supabase.auth.getSession();
   if (data.session) return;
@@ -114,7 +163,15 @@ async function signIn(): Promise<void> {
 
 export async function createCouple(me: string, partner: string): Promise<string> {
   await signIn();
-  return call("create_couple", { me, partner });
+  return call<string>("create_couple", { me, partner }).catch((err) => {
+    if (!(err instanceof ServerError) || err.kind !== "full") throw err;
+    throw new ServerError("refused", () =>
+      t(
+        "이 서버에는 공간을 더 만들 수 없어요. 쓰지 않는 공간을 지우는 방법은 README에 있어요.",
+        "No more spaces can be created on this server. The README explains how to delete unused ones."
+      )
+    );
+  });
 }
 
 export interface Invite {
@@ -122,8 +179,9 @@ export interface Invite {
   expiresAt: string;
 }
 
-export function createInvite(person: string): Promise<Invite> {
-  return call("create_invite", { for_person: person });
+/** 아직 쓰지 않은 코드가 있으면 그 코드를 받는다. renew면 그 코드를 버리고 새로 만든다. */
+export function createInvite(person: string, renew = false): Promise<Invite> {
+  return call("create_invite", { for_person: person, renew });
 }
 
 export async function joinCouple(
@@ -145,48 +203,66 @@ export async function downloadAll(): Promise<SyncResponse[]> {
   }
 }
 
-export function removeMyOtherDevices(): Promise<void> {
-  return call("remove_my_other_devices");
+/** 그 사람의 기기를 이 기기만 빼고 모두 끊는다. */
+export function removeDevices(person: string): Promise<void> {
+  return call("remove_devices", { of_person: person });
 }
 
 /** 이 기기의 연결을 끊는다. 마지막 기기라면 서버의 기록과 사진도 지운다. */
-export async function leaveCouple(
-  coupleId: string,
-  isLastDevice: boolean
-): Promise<void> {
-  if (isLastDevice) await deleteAllPhotos(coupleId);
-  await call("leave_couple");
-  await signOut();
-}
-
-/** 서버에 닿지 않아도 이 기기의 로그인 정보는 지운다. */
-export async function signOut(): Promise<void> {
-  const supabase = await getSupabase();
-  await supabase.auth.signOut({ scope: "local" });
+export async function leaveCouple(coupleId: string): Promise<void> {
+  try {
+    // 화면에 있는 기기 수는 오래된 것일 수 있어 서버에 다시 묻는다.
+    const { devices } = await sync(Number.MAX_SAFE_INTEGER, []);
+    const count = Object.values(devices).reduce((sum, n) => sum + n, 0);
+    if (count <= 1) await deleteAllPhotos(coupleId);
+    await call("leave_couple");
+  } catch (err) {
+    // 이미 끊어져 있었다면 이 기기만 정리하면 된다.
+    if (!(err instanceof ServerError) || err.kind !== "lost") throw err;
+  }
+  await clearSession();
 }
 
 const PHOTO_BUCKET = "photos";
 
-/** 사진 저장소의 오류. 다시 해 볼 만한 것만 예외로 던진다. */
-function throwIfTemporary(error: { status?: number }): void {
-  const { status } = error;
-  if (!status || status === 401 || status === 403 || status === 429 || status >= 500) {
-    throw new ServerError("offline", OFFLINE_MESSAGE);
+type PhotoError = { message: string; status?: number; statusCode?: string };
+
+/** 저장소는 HTTP 400으로 답하면서 진짜 이유를 statusCode에 적는 일이 많다. */
+const statusOf = (error: PhotoError) => Number(error.statusCode) || error.status;
+
+function fromPhotoError(error: PhotoError): ServerError {
+  const status = statusOf(error) ?? 0;
+  // 401과 403은 로그인이 막 만료됐거나 연결이 끊긴 것이다. 기록을 맞출 때(sync) 가려진다.
+  if (status < 400 || status >= 500 || [401, 403, 408, 429].includes(status)) {
+    return offline();
   }
+  const details = `${status} ${error.message.slice(0, 100)}`;
+  return new ServerError("refused", () =>
+    t(
+      `서버가 사진을 받아 주지 않아요. (${details})`,
+      `The server doesn't accept photos. (${details})`
+    )
+  );
 }
 
-/** 이미 올라가 있는 사진이면 그대로 둔다. */
+/** 서버가 그 사진을 가지고 있게 되면 끝난다. */
 export async function uploadPhoto(
   coupleId: string,
   key: string,
   photo: string
 ): Promise<void> {
   const supabase = await getSupabase();
-  const body = await (await fetch(photo)).blob();
+  const file = await (await fetch(photo)).blob();
+  // "image/svg+xml;charset=utf-8" 같은 종류에서 뒤에 붙은 말을 뺀다.
+  const body = file.slice(0, file.size, file.type.split(";")[0]);
   const { error } = await supabase.storage
     .from(PHOTO_BUCKET)
     .upload(`${coupleId}/${key}`, body, { contentType: body.type });
-  if (error) throwIfTemporary(error);
+  if (!error) return;
+  const alreadyThere = statusOf(error) === 409 || /exists/i.test(error.message);
+  // 너무 크거나 사진이 아닌 파일은 다시 보내도 받지 않는다. 기록이라도 전한다.
+  const neverAccepted = [413, 415].includes(statusOf(error) ?? 0);
+  if (!alreadyThere && !neverAccepted) throw fromPhotoError(error);
 }
 
 /** 서버에 없는 사진이면 null */
@@ -199,8 +275,8 @@ export async function downloadPhoto(
     .from(PHOTO_BUCKET)
     .download(`${coupleId}/${key}`);
   if (error) {
-    throwIfTemporary(error);
-    return null;
+    if (statusOf(error) === 404 || /not.?found/i.test(error.message)) return null;
+    throw fromPhotoError(error);
   }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -210,15 +286,17 @@ export async function downloadPhoto(
   });
 }
 
+/** 지운 사진의 수를 돌려준다. */
 export async function deletePhotos(
   coupleId: string,
   keys: string[]
-): Promise<void> {
+): Promise<number> {
   const supabase = await getSupabase();
-  const { error } = await supabase.storage
+  const { data, error } = await supabase.storage
     .from(PHOTO_BUCKET)
     .remove(keys.map((key) => `${coupleId}/${key}`));
-  if (error) throwIfTemporary(error);
+  if (error) throw fromPhotoError(error);
+  return data.length;
 }
 
 async function deleteAllPhotos(coupleId: string): Promise<void> {
@@ -227,9 +305,10 @@ async function deleteAllPhotos(coupleId: string): Promise<void> {
     const { data, error } = await supabase.storage
       .from(PHOTO_BUCKET)
       .list(coupleId, { limit: 500 });
-    if (error) throwIfTemporary(error);
-    if (!data?.length) return;
-    await deletePhotos(coupleId, data.map((file) => file.name));
+    if (error) throw fromPhotoError(error);
+    if (data.length === 0) return;
+    const deleted = await deletePhotos(coupleId, data.map((file) => file.name));
+    if (deleted === 0) return;
   }
 }
 

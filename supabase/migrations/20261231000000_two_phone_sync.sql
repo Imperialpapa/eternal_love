@@ -116,10 +116,8 @@ declare
   max_couples constant int := 3;
   new_id uuid;
 begin
-  -- 응답을 받지 못해 다시 부른 경우
-  select couple_id into new_id from public.devices
-    where user_id = (select auth.uid()) and person = me;
-  if found then return new_id; end if;
+  -- 응답을 받지 못해 다시 부르거나, 상대방의 공간에 들어가다 만 기기일 수 있다.
+  perform public.leave_couple();
 
   if (select count(*) from public.couples) >= max_couples then
     raise exception 'full';
@@ -133,7 +131,8 @@ end;
 $$;
 
 -- 상대방(또는 내 다른 기기)이 들어올 때 쓰는 코드를 만든다. 하루 동안 기기 한 대만 쓸 수 있다.
-create or replace function public.create_invite(for_person text)
+-- 아직 쓰지 않은 코드가 있으면 그것을 돌려준다. renew가 참이면 버리고 새로 만든다.
+create or replace function public.create_invite(for_person text, renew boolean default false)
 returns json
 language plpgsql security definer set search_path = ''
 as $$
@@ -142,12 +141,20 @@ declare
   letters constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   random_bytes constant bytea := decode(replace(gen_random_uuid()::text, '-', ''), 'hex');
   space public.couples;
+  invite public.invites;
   new_code text := '';
   i int;
 begin
   select * into space from public.couples where id = private.my_couple();
   if not found then raise exception 'not_connected'; end if;
   if for_person <> all (space.people) then raise exception 'bad_person'; end if;
+
+  select * into invite from public.invites
+    where couple_id = space.id and person = for_person
+      and used_by is null and expires_at > now() + interval '1 hour';
+  if found and not renew then
+    return json_build_object('code', invite.code, 'expiresAt', invite.expires_at);
+  end if;
 
   -- uuid의 7번째와 9번째 바이트는 일부가 정해져 있어 쓰지 않는다.
   foreach i in array array[0, 1, 2, 3, 4, 5, 10, 11] loop
@@ -158,8 +165,9 @@ begin
   insert into public.invites (code, couple_id, person, expires_at)
     values (new_code, space.id, for_person, now() + interval '1 day')
     on conflict (couple_id, person)
-      do update set code = excluded.code, expires_at = excluded.expires_at, used_by = null;
-  return json_build_object('code', new_code, 'expiresAt', now() + interval '1 day');
+      do update set code = excluded.code, expires_at = excluded.expires_at, used_by = null
+    returning * into invite;
+  return json_build_object('code', invite.code, 'expiresAt', invite.expires_at);
 end;
 $$;
 
@@ -171,6 +179,7 @@ as $$
 declare
   device constant uuid := (select auth.uid());
   invite public.invites;
+  old_id uuid;
 begin
   update public.invites set used_by = device
     where code = upper(regexp_replace(invite_code, '[^0-9A-Za-z]', '', 'g'))
@@ -185,10 +194,14 @@ begin
     raise exception 'same_device';
   end if;
 
+  select couple_id into old_id from public.devices where user_id = device;
   insert into public.devices (user_id, couple_id, person)
     values (device, invite.couple_id, invite.person)
     on conflict (user_id) do update
       set couple_id = excluded.couple_id, person = excluded.person, joined_at = now();
+  -- 이 기기만 있던 공간에서 옮겨 왔다면, 이제 아무도 열 수 없으므로 지운다.
+  delete from public.couples c where c.id = old_id
+    and not exists (select 1 from public.devices where couple_id = old_id);
   -- 다른 기기에 새로 연결됐다고 알린다.
   update public.couples set rev = rev + 1 where id = invite.couple_id;
   return json_build_object('coupleId', invite.couple_id, 'person', invite.person);
@@ -319,8 +332,8 @@ begin
 end;
 $$;
 
--- 잃어버린 휴대폰처럼, 이 기기를 뺀 내 다른 기기의 연결을 끊는다.
-create or replace function public.remove_my_other_devices()
+-- 그 사람의 기기를 이 기기만 빼고 모두 끊는다. 휴대폰을 잃어버렸거나 초대 코드를 잘못 보냈을 때 쓴다.
+create or replace function public.remove_devices(of_person text)
 returns void
 language plpgsql security definer set search_path = ''
 as $$
@@ -328,8 +341,9 @@ declare
   me public.devices;
 begin
   select * into me from public.devices where user_id = (select auth.uid());
+  if not found then raise exception 'not_connected'; end if;
   delete from public.devices
-    where couple_id = me.couple_id and person = me.person and user_id <> me.user_id;
+    where couple_id = me.couple_id and person = of_person and user_id <> me.user_id;
   -- 끊은 기기가 남은 코드로 다시 들어오지 못하게 한다.
   delete from public.invites where couple_id = me.couple_id;
   update public.couples set rev = rev + 1 where id = me.couple_id;
@@ -338,19 +352,19 @@ $$;
 
 revoke execute on function
   public.create_couple(text, text),
-  public.create_invite(text),
+  public.create_invite(text, boolean),
   public.join_couple(text),
   public.sync(bigint, jsonb),
   public.leave_couple(),
-  public.remove_my_other_devices()
+  public.remove_devices(text)
   from public, anon;
 grant execute on function
   public.create_couple(text, text),
-  public.create_invite(text),
+  public.create_invite(text, boolean),
   public.join_couple(text),
   public.sync(bigint, jsonb),
   public.leave_couple(),
-  public.remove_my_other_devices()
+  public.remove_devices(text)
   to authenticated;
 
 -- ----------------------------------------------------------------------------

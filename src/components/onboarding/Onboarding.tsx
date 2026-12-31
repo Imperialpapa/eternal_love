@@ -3,15 +3,19 @@
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Heart, Smartphone } from "lucide-react";
+import { JoinForm } from "@/components/couple/JoinForm";
 import { LanguageSwitch } from "@/components/ui/LanguageSwitch";
 import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
 import { isInstalledApp, isIOS } from "@/lib/browser";
+import { CAN_SYNC } from "@/lib/supabase/client";
 import { getTodayStr } from "@/lib/utils";
+
+const isInsideKakaoTalk = () => /KAKAOTALK/i.test(navigator.userAgent);
 
 /** 기록이 엉뚱한 곳에 쌓이지 않도록, 시작하기 전에 알려야 할 내용 */
 function getInstallTip(): string | null {
-  if (/KAKAOTALK/i.test(navigator.userAgent)) {
+  if (isInsideKakaoTalk()) {
     return t(
       "카카오톡 안에서 열린 화면이에요. 메뉴에서 '다른 브라우저로 열기'(아이폰은 'Safari로 열기')를 누른 뒤 시작해 주세요. 여기서 쓴 기록은 다른 브라우저에서 보이지 않아요.",
       "This page is open inside KakaoTalk. Open the menu and choose to open it in another browser (Safari on iPhone) before you start. Records you write here won't show up in other browsers."
@@ -156,11 +160,36 @@ export function Onboarding() {
         </button>
         <p className="text-xs leading-relaxed text-warmgray-500">
           {t(
-            "기록은 이 기기 안에만 저장되고 서버로 보내지 않아요. 아직 두 휴대폰이 서로 연결되지는 않아요.",
-            "Your records stay on this device and are never sent to a server. Two phones can't be connected yet."
-          )}
+            "기록은 이 기기 안에만 저장되고 서버로 보내지 않아요.",
+            "Your records stay on this device and are never sent to a server."
+          )}{" "}
+          {CAN_SYNC
+            ? t(
+                "두 휴대폰은 나중에 설정에서 연결할 수 있어요.",
+                "You can connect two phones later in Settings."
+              )
+            : t(
+                "아직 두 휴대폰이 서로 연결되지는 않아요.",
+                "Two phones can't be connected yet."
+              )}
         </p>
       </form>
+
+      {/* 코드는 한 번만 쓸 수 있는데, 카카오톡 안에서 쓰면 다른 브라우저에서 기록이 보이지 않는다. */}
+      {CAN_SYNC && !isInsideKakaoTalk() && (
+        <section className="card-surface mt-4 space-y-3 p-6">
+          <h2 className="text-base font-bold text-warmgray-900">
+            {t("초대 코드를 받았나요?", "Got an invite code?")}
+          </h2>
+          <JoinForm onJoined={() => router.replace("/")} />
+          <p className="text-xs leading-relaxed text-warmgray-500">
+            {t(
+              "함께 쓰는 기록과 사진은 이 앱의 서버(Supabase)에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요.",
+              "Shared records and photos are also stored on this app's server (Supabase), and whoever runs the server can read them."
+            )}
+          </p>
+        </section>
+      )}
 
       <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm font-semibold text-rosewood-600">
         <button

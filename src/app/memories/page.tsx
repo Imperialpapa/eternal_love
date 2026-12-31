@@ -19,10 +19,12 @@ import {
   X,
 } from "lucide-react";
 import { EmptyHint } from "@/components/ui/EmptyHint";
+import { Photo } from "@/components/ui/Photo";
 import { PhotoStrip } from "@/components/ui/PhotoStrip";
 import { confirmDelete, saveFile } from "@/lib/browser";
 import { plural, t } from "@/lib/language";
 import { readPhotos } from "@/lib/photo";
+import { attachPhotos } from "@/lib/storage";
 import { useAppStore } from "@/lib/store";
 import { useTab } from "@/lib/use-tab";
 import {
@@ -162,18 +164,23 @@ function MemoriesContent() {
     setShowAddMemory(false);
   };
 
-  const handleExportYearBook = () => {
+  const handleExportYearBook = async () => {
+    const { memories } = await attachPhotos({
+      ...state,
+      memories: visibleMemories,
+      messages: [],
+    });
     const payload = {
       album: t(
         `${state.couple.coupleName} — 우리의 1년 요약`,
         `${state.couple.coupleName} — Our year in review`
       ),
       exportedAt: new Date().toISOString(),
-      totalMemories: visibleMemories.length,
-      memories: visibleMemories,
+      totalMemories: memories.length,
+      memories,
       cultureLogs: state.cultureLogs,
     };
-    void saveFile(
+    await saveFile(
       "our-days-yearbook.json",
       "application/json",
       JSON.stringify(payload, null, 2)
@@ -417,7 +424,7 @@ function MemoriesContent() {
                     className="flex flex-col sm:flex-row gap-4 rounded-2xl bg-white p-4 border border-amber-100"
                   >
                     {m.photos[0] && (
-                      <img
+                      <Photo
                         src={m.photos[0]}
                         alt={m.title}
                         className="h-28 w-full sm:w-36 rounded-xl object-cover"

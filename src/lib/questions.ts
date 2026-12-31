@@ -180,22 +180,41 @@ export function describeQuestion({ category, prompt }: DailyQuestion): {
   };
 }
 
-/** 오늘의 질문이 아직 없으면, 최근에 나오지 않은 질문을 골라 맨 앞에 넣는다. */
+const dayNumber = (date: string) => Date.parse(date) / 86_400_000;
+
+/**
+ * 오늘의 질문이 아직 없으면 넣는다.
+ * 인터넷 없이 따로 열어 본 두 휴대폰에도 같은 질문이 나오도록 날짜로 고른다.
+ */
 export function withTodayQuestion(state: AppState, today: string): AppState {
   if (state.questions.some((q) => q.date === today)) return state;
 
+  const day = dayNumber(today);
+  const count = QUESTION_BANK.length;
+  // 날짜로 고르기 전에 나왔던 질문이 한 바퀴 안에 다시 나오지 않게 한다.
   const recent = new Set(
-    state.questions.slice(0, QUESTION_BANK.length - 1).map((q) => q.prompt)
+    state.questions
+      .filter((q) => Math.abs(dayNumber(q.date) - day) < count)
+      .map((q) => q.prompt)
   );
+  const inOrder = QUESTION_BANK.map((_, i) => QUESTION_BANK[(day + i) % count]);
   const { category, prompt } =
-    QUESTION_BANK.find((q) => !recent.has(q.prompt)) ?? QUESTION_BANK[0];
+    inOrder.find((q) => !recent.has(q.prompt)) ?? inOrder[0];
   const order = Math.max(0, ...state.questions.map((q) => q.order)) + 1;
 
+  const question = { id: `q-${today}`, order, category, prompt, date: today };
   return {
     ...state,
-    questions: [
-      { id: `q-${today}`, order, category, prompt, date: today },
-      ...state.questions,
-    ],
+    // 상대방이 시차가 있는 곳에서 내일의 질문을 먼저 열었을 수도 있다.
+    questions: [question, ...state.questions].sort((a, b) =>
+      b.date.localeCompare(a.date)
+    ),
   };
+}
+
+export function getTodayQuestion(
+  state: AppState,
+  today: string
+): DailyQuestion | undefined {
+  return state.questions.find((q) => q.date === today);
 }

@@ -39,11 +39,40 @@ import {
   applyLanguage,
   getPreferredLanguage,
   rememberLanguage,
+  t,
   type Language,
 } from "@/lib/language";
 import { withTodayQuestion } from "@/lib/questions";
 import { createInitialSeedState } from "@/lib/seed-data";
-import { clearState, hasNewerState, loadState, saveState } from "@/lib/storage";
+import {
+  addPhoto,
+  attachPhotos,
+  clearSession,
+  clearState,
+  detachPhotos,
+  getMissingPhotoKeys,
+  hasNewerState,
+  loadState,
+  saveState,
+} from "@/lib/storage";
+import {
+  ServerError,
+  createCouple,
+  downloadAll,
+  joinCouple,
+  leaveCouple,
+} from "@/lib/sync/api";
+import {
+  startEngine,
+  type SyncEngine,
+  type SyncStatus,
+} from "@/lib/sync/engine";
+import {
+  addLocalRecords,
+  stateFromServer,
+  withSync,
+  withoutSync,
+} from "@/lib/sync/records";
 import { formatKRW, getTodayStr } from "@/lib/utils";
 
 /**
@@ -63,6 +92,8 @@ interface AppContextValue {
   currentUser: UserProfile;
   partnerUser: UserProfile;
   unreadNotificationsCount: number;
+  /** 두 휴대폰을 연결했을 때, 서버와 맞춰진 정도 */
+  syncStatus: SyncStatus;
 
   // User & Couple actions
   switchActiveUser: () => void;
@@ -74,8 +105,21 @@ interface AppContextValue {
   startCouple: (setup: CoupleSetup) => void;
   startWithSample: () => void;
   startOver: () => Promise<void>;
-  exportAllDataJson: () => string;
+  /** missingPhotos: 다른 휴대폰에서 아직 도착하지 않아 백업에 넣지 못한 사진 수 */
+  exportAllDataJson: () => Promise<{ json: string; missingPhotos: number }>;
   importDataJson: (json: string) => boolean;
+
+  // Two-phone sync. 실패하면 화면에 보여 줄 설명이 담긴 ServerError를 던진다.
+  /** 이 휴대폰의 기록으로 함께 쓰는 공간을 만든다. me는 이 휴대폰을 쓰는 사람 */
+  createSpace: (me: string) => Promise<void>;
+  /** 초대 코드로 상대방의 공간에 들어간다. keepMine이면 이 휴대폰의 기록을 더한다. */
+  joinSpace: (code: string, keepMine: boolean) => Promise<void>;
+  /** 연결을 끊는다. 기록은 이 휴대폰에 남는다. */
+  leaveSpace: () => Promise<void>;
+  /** 서버에 알릴 수 없을 때, 이 휴대폰에서만 연결을 지운다. */
+  forgetSpace: () => Promise<void>;
+  /** 기다리지 않고 지금 서버와 맞춘다. */
+  syncNow: () => void;
 
   // Story actions
   submitQuestionAnswer: (questionId: string, content: string) => void;
@@ -129,6 +173,8 @@ interface AppContextValue {
   // Notifications
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
+  /** 대화를 보고 있을 때 부른다. */
+  markChatRead: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -140,14 +186,35 @@ function makeId(prefix: string): string {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<AppPhase>("loading");
   const [language, setLanguage] = useState<Language>("ko");
-  const [state, setState] = useState<AppState>(() =>
+  const [state, renderState] = useState<AppState>(() =>
     createEmptyState({ myName: "", partnerName: "", startedAt: getTodayStr() })
   );
+  // 화면을 다시 그리기 전에도 동기화가 바로 읽을 수 있는 가장 새로운 상태
+  const latest = useRef(state);
   const [revision, setRevision] = useState(0);
   const [saveFailed, setSaveFailed] = useState(false);
   const [today, setToday] = useState(getTodayStr);
   // 저장소에 있는 것과 같은 상태. 방금 읽은 기록을 다시 저장하지 않으려고 기억한다.
   const storedState = useRef<AppState | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
+    kind: "connecting",
+  });
+  const engine = useRef<SyncEngine | null>(null);
+  // 창을 여러 개 열었을 때 마지막에 본 창인지. 그 창에서만 서버와 맞춘다.
+  const [isActiveWindow, setIsActiveWindow] = useState(false);
+
+  const setState = useCallback((change: (prev: AppState) => AppState) => {
+    latest.current = change(latest.current);
+    renderState(latest.current);
+  }, []);
+
+  const showSyncStatus = useCallback((next: SyncStatus) => {
+    setSyncStatus((prev) =>
+      prev.kind === next.kind && prev.describe?.() === next.describe?.()
+        ? prev
+        : next
+    );
+  }, []);
 
   const showLanguage = useCallback((next: Language) => {
     applyLanguage(next);
@@ -164,13 +231,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const saved = parseAppState(raw);
       if (!saved) throw new Error("저장된 기록의 형식이 올바르지 않습니다.");
       storedState.current = saved;
-      setState(withTodayQuestion(saved, getTodayStr()));
+      setState(() => withTodayQuestion(detachPhotos(saved), getTodayStr()));
       setRevision((n) => n + 1);
       setPhase("ready");
     } catch {
       setPhase("failed");
     }
-  }, []);
+  }, [setState]);
 
   useEffect(() => {
     showLanguage(getPreferredLanguage());
@@ -186,26 +253,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // 날짜가 바뀌면 오늘의 질문을 새로 넣는다.
   useEffect(() => {
     if (phase === "ready") setState((prev) => withTodayQuestion(prev, today));
-  }, [phase, today]);
+  }, [phase, today, setState]);
 
   // 휴대폰 앱은 며칠씩 켜져 있을 수 있어, 다시 볼 때마다 날짜와 저장본을 확인한다.
   useEffect(() => {
     if (phase !== "ready") return;
+    // 다른 창은 이 창이 저장한 기록을 모르므로, 서버에서 받은 것을 덧쓰지 않게 쉬게 한다.
+    const otherWindows =
+      "BroadcastChannel" in window ? new BroadcastChannel("our-days") : null;
+    otherWindows?.addEventListener("message", () => setIsActiveWindow(false));
+
     const checkDate = () => setToday(getTodayStr());
     const refresh = async () => {
       if (document.visibilityState !== "visible") return;
       checkDate();
+      otherWindows?.postMessage("active");
       if (await hasNewerState().catch(() => false)) await load();
+      setIsActiveWindow(true);
     };
+    const onVisibilityChange = () =>
+      void refresh().then(() => {
+        if (document.visibilityState === "visible") engine.current?.syncNow();
+      });
     const timer = window.setInterval(checkDate, 60_000);
-    document.addEventListener("visibilitychange", refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("focus", refresh);
+    void refresh();
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", refresh);
+      otherWindows?.close();
     };
   }, [phase, load]);
+
+  // 연결된 동안 서버와 계속 맞춘다.
+  const coupleId = state.sync?.coupleId;
+  useEffect(() => {
+    if (phase !== "ready" || !coupleId || !isActiveWindow) return;
+    const started = startEngine({
+      getState: () => latest.current,
+      setState,
+      onStatus: showSyncStatus,
+    });
+    engine.current = started;
+    return () => {
+      started.stop();
+      engine.current = null;
+    };
+  }, [phase, coupleId, isActiveWindow, setState, showSyncStatus]);
+
+  useEffect(() => {
+    engine.current?.notifyChange();
+  }, [state]);
 
   // 저장 공간이 부족할 때 브라우저가 기록을 먼저 지우지 않도록 요청한다.
   useEffect(() => {
@@ -219,7 +319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const begin = (next: AppState) => {
-    setState(withTodayQuestion(next, getTodayStr()));
+    setState(() => withTodayQuestion(detachPhotos(next), getTodayStr()));
     setRevision((n) => n + 1);
     setPhase("ready");
   };
@@ -264,6 +364,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     unreadNotificationsCount: state.notifications.filter(
       (n) => n.recipientId === currentUser.id && !n.isRead
     ).length,
+    syncStatus,
 
     changeLanguage: (next) => {
       rememberLanguage(next);
@@ -271,6 +372,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
 
     switchActiveUser: () => {
+      // 연결한 뒤에는 휴대폰마다 주인이 정해져 있다.
+      if (latest.current.sync) return;
       setState((prev) => ({
         ...prev,
         currentUserId:
@@ -313,23 +416,80 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     startWithSample: () => begin(createInitialSeedState()),
 
     startOver: async () => {
-      await clearState();
-      storedState.current = null;
-      setPhase("onboarding");
+      // 지우는 동안 도착한 기록이 다시 저장되지 않도록 먼저 멈춘다.
+      setPhase("loading");
+      try {
+        await clearState();
+        storedState.current = null;
+        setState(withoutSync);
+        setPhase("onboarding");
+      } catch (err) {
+        setPhase(phase);
+        throw err;
+      }
     },
 
-    exportAllDataJson: () => JSON.stringify(state, null, 2),
+    exportAllDataJson: async () => {
+      const records = withoutSync(latest.current);
+      return {
+        json: JSON.stringify(await attachPhotos(records), null, 2),
+        missingPhotos: (await getMissingPhotoKeys(records)).length,
+      };
+    },
 
     importDataJson: (json) => {
       try {
         const imported = parseAppState(JSON.parse(json));
-        if (!imported) return false;
-        begin(imported);
+        if (!imported || latest.current.sync) return false;
+        begin(withoutSync(imported));
         return true;
       } catch {
         return false;
       }
     },
+
+    createSpace: async (me) => {
+      const other = me === currentUser.id ? partnerUser.id : currentUser.id;
+      const id = await createCouple(me, other);
+      setSyncStatus({ kind: "connecting" });
+      setState((prev) => withSync({ ...prev, currentUserId: me }, id));
+    },
+
+    joinSpace: async (code, keepMine) => {
+      const { coupleId: id, person } = await joinCouple(code);
+      const local = latest.current;
+      // 끊어졌던 공간에 돌아왔으면 마지막으로 맞춘 데서 이어 간다.
+      // 처음부터 합치면 그사이 상대방이 지운 기록이 되살아난다.
+      if (local.sync?.coupleId === id && local.currentUserId === person) {
+        engine.current?.syncNow();
+        return;
+      }
+      const shared = stateFromServer(id, person, await downloadAll());
+      if (!shared) {
+        throw new ServerError("refused", () =>
+          t(
+            "상대방의 기록이 아직 서버에 올라오지 않았어요. 상대방 휴대폰에서 앱을 열어 둔 채, 잠시 뒤 같은 코드로 다시 해 주세요.",
+            "Your partner's records haven't reached the server yet. Keep the app open on their phone and try the same code again in a moment."
+          )
+        );
+      }
+      setSyncStatus({ kind: "connecting" });
+      begin(
+        keepMine ? addLocalRecords(shared, withoutSync(latest.current)) : shared
+      );
+    },
+
+    leaveSpace: async () => {
+      if (coupleId) await leaveCouple(coupleId);
+      setState(withoutSync);
+    },
+
+    forgetSpace: async () => {
+      await clearSession();
+      setState(withoutSync);
+    },
+
+    syncNow: () => engine.current?.syncNow(),
 
     submitQuestionAnswer: (questionId, content) => {
       const trimmed = content.trim();
@@ -454,13 +614,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     sendMessage: (content, type = "text", attachmentUrl) => {
       const trimmed = content.trim();
       if (!trimmed && !attachmentUrl) return;
+      const photo = attachmentUrl && addPhoto(attachmentUrl);
       setState((prev) => {
         const msg: ChatMessage = {
           id: makeId("msg"),
           senderId: prev.currentUserId,
           type,
           content: trimmed,
-          attachmentUrl,
+          attachmentUrl: photo,
           isRead: false,
           createdAt: new Date().toISOString(),
         };
@@ -551,9 +712,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
 
     addMemory: (memory) => {
+      const photos = memory.photos.map(addPhoto);
       setState((prev) => {
         const next: MemoryItem = {
           ...memory,
+          photos,
           id: makeId("mem"),
           authorId: prev.currentUserId,
           createdAt: new Date().toISOString(),
@@ -794,6 +957,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           n.recipientId === prev.currentUserId ? { ...n, isRead: true } : n
         ),
       }));
+    },
+
+    markChatRead: () => {
+      setState((prev) => {
+        const isNew = (n: AppNotification) =>
+          n.type === "message" && n.recipientId === prev.currentUserId && !n.isRead;
+        if (!prev.notifications.some(isNew)) return prev;
+        return {
+          ...prev,
+          notifications: prev.notifications.map((n) =>
+            isNew(n) ? { ...n, isRead: true } : n
+          ),
+        };
+      });
     },
   };
 
