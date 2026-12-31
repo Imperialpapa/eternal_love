@@ -1,5 +1,5 @@
 // 인터넷이 끊겨도 앱이 열리도록 화면과 정적 파일을 저장해 둔다.
-const CACHE = "our-days-v6";
+const CACHE = "our-days-v7";
 // 앱이 놓인 경로. GitHub Pages에서는 "/eternal_love/", 그 밖에는 "/".
 const BASE = new URL("./", self.location.href).pathname;
 const PAGES = [
@@ -79,8 +79,8 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-async function fetchAndStore(event, key) {
-  const response = await fetch(event.request);
+async function fetchAndStore(event, key, options) {
+  const response = await fetch(event.request, options);
   if (response.ok) {
     const copy = response.clone();
     event.waitUntil(caches.open(CACHE).then((cache) => cache.put(key, copy)));
@@ -94,7 +94,9 @@ async function cacheFirst(event) {
 
 async function networkFirst(event, key) {
   try {
-    return await fetchAndStore(event, key);
+    // GitHub Pages는 받은 파일을 10분 동안 다시 묻지 않고 쓰게 한다. 새로 배포한 직후
+    // 예전 화면과 새 화면이 섞이지 않도록, 화면은 열 때마다 바뀌었는지 물어본다.
+    return await fetchAndStore(event, key, { cache: "no-cache" });
   } catch (error) {
     const saved =
       (await caches.match(key)) ??
