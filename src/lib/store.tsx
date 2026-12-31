@@ -474,8 +474,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       }
       setSyncStatus({ kind: "connecting" });
+      // 첫 화면에서 들어온 휴대폰에는 합칠 기록이 없고, 이름도 비어 있다.
+      const hasRecords = phase === "ready";
       begin(
-        keepMine ? addLocalRecords(shared, withoutSync(latest.current)) : shared
+        hasRecords && keepMine
+          ? addLocalRecords(shared, withoutSync(latest.current))
+          : shared
       );
     },
 

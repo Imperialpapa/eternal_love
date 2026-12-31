@@ -258,42 +258,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* Active User Switcher (Demo / Dual perspective testing) */}
-        <div
-          className={cn(
-            "p-4 border-t border-cream-200/80 space-y-2.5",
-            state.sync && "hidden"
-          )}
-        >
-          <button
-            onClick={switchActiveUser}
-            className="w-full flex items-center justify-between rounded-2xl border border-cream-300 bg-cream-50 px-3.5 py-2.5 text-left transition hover:bg-cream-100"
-            title={t(
-              "상대방 시점으로 전환하여 양방향 기능을 바로 테스트해 보세요",
-              "Use the app as your partner"
-            )}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm"
-                style={{ backgroundColor: currentUser.avatarBg }}
-              >
-                {currentUser.avatarEmoji}
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-warmgray-900 truncate">
-                  {t("현재", "Now")}: {currentUser.nickname}
-                </p>
-                <p className="text-[11px] text-warmgray-500 truncate">
-                  {t(
-                    `${partnerUser.nickname} 시점으로 전환`,
-                    `Switch to ${partnerUser.nickname}`
-                  )}
-                </p>
+        {!state.sync && (
+          <div className="p-4 border-t border-cream-200/80 space-y-2.5">
+            <button
+              onClick={switchActiveUser}
+              className="w-full flex items-center justify-between rounded-2xl border border-cream-300 bg-cream-50 px-3.5 py-2.5 text-left transition hover:bg-cream-100"
+              title={t(
+                "상대방 시점으로 전환하여 양방향 기능을 바로 테스트해 보세요",
+                "Use the app as your partner"
+              )}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm"
+                  style={{ backgroundColor: currentUser.avatarBg }}
+                >
+                  {currentUser.avatarEmoji}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-warmgray-900 truncate">
+                    {t("현재", "Now")}: {currentUser.nickname}
+                  </p>
+                  <p className="text-[11px] text-warmgray-500 truncate">
+                    {t(
+                      `${partnerUser.nickname} 시점으로 전환`,
+                      `Switch to ${partnerUser.nickname}`
+                    )}
+                  </p>
+                </div>
               </div>
-            </div>
-            <Repeat2 className="h-4 w-4 text-rosewood-500 shrink-0" />
-          </button>
-        </div>
+              <Repeat2 className="h-4 w-4 text-rosewood-500 shrink-0" />
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Main Content Area */}
@@ -413,6 +410,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         {state.sync &&
+          !pathname.startsWith("/settings") &&
           (syncStatus.kind === "lost" || syncStatus.kind === "error") && (
             <Link
               href="/settings"

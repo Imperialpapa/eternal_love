@@ -325,7 +325,10 @@ export async function listen(
 ): Promise<Channel> {
   const supabase = await getSupabase();
   const channel = supabase
-    .channel(`couple-${coupleId}`)
+    .channel(`couple-${coupleId}`, {
+      // 기본값으로는 서버가 변경을 듣기 전에 이어졌다고 알려서, 그 사이의 변경을 놓친다.
+      config: { postgres_changes_options: { wait: true } },
+    })
     .on(
       "postgres_changes",
       {

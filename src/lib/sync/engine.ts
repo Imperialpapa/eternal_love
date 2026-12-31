@@ -1,6 +1,11 @@
 import type { AppState, SyncState } from "@/types/domain";
 import { plural, t } from "@/lib/language";
-import { getMissingPhotoKeys, getPhoto, receivePhoto } from "@/lib/storage";
+import {
+  getMissingPhotoKeys,
+  getPhoto,
+  photoKeysIn,
+  receivePhoto,
+} from "@/lib/storage";
 import {
   ServerError,
   deletePhotos,
@@ -321,10 +326,12 @@ export function startEngine(host: Host): SyncEngine {
       void run();
     }
 
-    // 지운 기록의 사진을 서버에서도 지운다.
+    // 지운 기록의 사진을 서버에서도 지운다. 예전 버전은 같은 사진을 여러 기록이 나눠 쓰게 했다.
     const orphans = syncState()?.orphans ?? [];
     if (orphans.length === 0) return;
-    await deletePhotos(coupleId, orphans);
+    const used = photoKeysIn(host.getState());
+    const unused = orphans.filter((key) => !used.has(key));
+    if (unused.length > 0) await deletePhotos(coupleId, unused);
     if (!isCurrent()) return;
     host.setState((prev) => {
       const sync = prev.sync as SyncState;
