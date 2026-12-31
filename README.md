@@ -46,9 +46,9 @@ Between의 **친밀감·소통**, Google Calendar의 **일정·생활 관리**, 
 [Supabase](https://supabase.com)의 무료 요금제로 준비합니다. 처음 한 번만 하면 됩니다.
 
 1. Supabase에서 새 프로젝트를 만듭니다. 지역은 **Northeast Asia (Seoul)** 을 고릅니다.
-2. **Authentication → Sign In / Providers** 에서 **Allow anonymous sign-ins** 를 켭니다. 이메일이나 비밀번호 없이 기기마다 계정이 하나씩 생깁니다.
-3. **SQL Editor** 에 [`supabase/migrations/20261231000000_two_phone_sync.sql`](supabase/migrations/20261231000000_two_phone_sync.sql)의 내용을 모두 붙여 넣고 실행합니다.
-4. **Settings → API Keys**(또는 화면 위쪽의 **Connect**)에서 **Project URL** 과 **Publishable key**(`sb_publishable_…`)를 복사합니다.
+2. **Authentication → Sign In / Providers** 에서 **Allow anonymous sign-ins** 를 켜고 저장합니다. 이메일이나 비밀번호 없이 기기마다 계정이 하나씩 생깁니다.
+3. **SQL Editor** 에 [`supabase/migrations/20261231000000_two_phone_sync.sql`](supabase/migrations/20261231000000_two_phone_sync.sql)의 내용을 모두 붙여 넣고 실행합니다. 지우는 명령이 있다는 경고 창이 나오면 **Run query** 를 누릅니다. '연결 끊기'에 쓰는 함수 때문에 나오는 창이고, 새 프로젝트에서 지워지는 것은 없습니다.
+4. 프로젝트 첫 화면에서 주소 옆의 **Copy** 를 눌러 **Project URL** 과 **Publishable key**(`sb_publishable_…`)를 하나씩 복사합니다. 화면 위쪽의 **Connect** 에도 있습니다.
 5. GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables** 에 `SUPABASE_URL` 과 `SUPABASE_PUBLISHABLE_KEY` 라는 이름으로 저장합니다. 둘 다 앱에 그대로 들어가 공개되는 값입니다. `service_role` 이나 `sb_secret_…` 키는 모든 기록을 읽을 수 있으니 넣지 마세요.
 6. **Actions → Deploy to GitHub Pages → Run workflow** 로 다시 배포합니다.
 
