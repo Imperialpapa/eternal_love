@@ -66,6 +66,8 @@ export interface QuestionAnswer {
   userId: string;
   content: string;
   createdAt: string;
+  /** 상대방이 답했지만 나는 아직 답하지 않아, 서버가 내용을 가리고 보낸 답변 */
+  hidden?: boolean;
 }
 
 export interface MoodEntry {
@@ -101,7 +103,7 @@ export interface ChatMessage {
   senderId: string;
   type: "text" | "image" | "sticker" | "quick_note";
   content: string;
-  attachmentUrl?: string;
+  attachmentUrl?: string; // "photo:키"
   isRead: boolean;
   createdAt: string;
 }
@@ -142,7 +144,7 @@ export interface MemoryItem {
   locationName: string;
   tags: string[];
   visibility: Visibility;
-  photos: string[]; // Data URLs or Storage public URLs or SVG/Unsplash artwork
+  photos: string[]; // "photo:키". 사진 자체는 따로 둔다(src/lib/storage.ts)
   eventId?: string;
   createdAt: string;
 }
@@ -228,6 +230,28 @@ export interface AppNotification {
   createdAt: string;
 }
 
+/** 서버와 주고받는 기록 한 건의 내용 */
+export interface SyncRecord {
+  id: string;
+  [field: string]: unknown;
+}
+
+/** 두 휴대폰 동기화 상태 */
+export interface SyncState {
+  coupleId: string;
+  /** 서버에서 마지막으로 받은 변경 번호 */
+  cursor: number;
+  /**
+   * 서버에 있는 기록. 키는 "종류/id"다.
+   * 지금 기록과 다르면 아직 보내지 않은 변경이라는 뜻이다.
+   */
+  base: Record<string, SyncRecord>;
+  /** 연결된 기기 수. 키는 사람 id */
+  devices: Record<string, number>;
+  /** 기록은 지웠지만 서버에서 아직 지우지 못한 사진의 키 */
+  orphans: string[];
+}
+
 export interface AppState {
   currentUserId: string;
   users: [UserProfile, UserProfile];
@@ -247,4 +271,6 @@ export interface AppState {
   notes: SharedNote[];
   bucketLists: BucketListItem[];
   notifications: AppNotification[];
+  /** 다른 휴대폰과 연결했을 때만 있다 */
+  sync?: SyncState;
 }

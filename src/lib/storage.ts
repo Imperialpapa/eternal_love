@@ -1,22 +1,20 @@
 import type { AppState } from "@/types/domain";
+import { photoKey, toPhotoRef } from "@/lib/photo-ref";
 
 // 사진까지 담으면 localStorage 한도(약 5MB)를 금방 넘으므로 IndexedDB에 저장한다.
 const DB_NAME = "our-days";
 const APP_STORE = "app";
-// 사진은 따로 둔다. 기록과 한 덩어리로 두면 할 일 하나를 체크해도 모든 사진을 다시 쓰게 된다.
+// 사진은 따로 둔다. 기록에는 "photo:키"만 적고, 화면에 보일 때 하나씩 읽는다.
 const PHOTO_STORE = "photos";
 const STATE_KEY = "state";
 const SAVED_AT_KEY = "savedAt";
 const LEGACY_STORAGE_KEY = "our_days_eternal_love_state_v1";
 
-/** 저장된 기록에서 사진 자리에 적어 두는 표시. 뒤에 PHOTO_STORE의 키가 붙는다. */
-const PHOTO_REF = "photo:";
-
 let connection: Promise<IDBDatabase> | null = null;
 /** 이 탭이 마지막으로 읽거나 쓴 저장본의 시각. 다른 탭이 저장했는지 비교할 때 쓴다. */
 let knownSavedAt = 0;
-/** 사진 → PHOTO_STORE의 키. 이미 저장한 사진을 다시 쓰지 않으려고 기억한다. */
-let photoKeys = new Map<string, string>();
+/** 기록에 넣었지만 아직 저장하지 않은 사진. 그 기록을 저장할 때 함께 저장한다. */
+const unsavedPhotos = new Map<string, string>();
 
 function openDb(): Promise<IDBDatabase> {
   connection ??= new Promise((resolve, reject) => {
@@ -85,35 +83,105 @@ function mapPhotos(
   };
 }
 
+/** 기록에 적힌 사진의 키를 모두 모은다. */
+export function photoKeysIn(state: AppState): Set<string> {
+  const keys = new Set<string>();
+  mapPhotos(state, (photo) => {
+    const key = photoKey(photo);
+    if (key) keys.add(key);
+    return photo;
+  });
+  return keys;
+}
+
+/** 사진을 맡기고, 기록에 적을 표시를 받는다. */
+export function addPhoto(photo: string): string {
+  const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  unsavedPhotos.set(key, photo);
+  return toPhotoRef(key);
+}
+
+/** 기록에 그대로 들어 있는 사진을 떼어 표시로 바꾼다. */
+export function detachPhotos(state: AppState): AppState {
+  return mapPhotos(state, (photo) =>
+    photo.startsWith("data:") ? addPhoto(photo) : photo
+  );
+}
+
+/** 표시를 다시 사진으로 바꾼다. 백업 파일처럼 앱 밖으로 내보낼 때 쓴다. */
+export async function attachPhotos(state: AppState): Promise<AppState> {
+  const photos = new Map(unsavedPhotos);
+  await transact("readonly", (_, photoStore) =>
+    Promise.all(
+      [...photoKeysIn(state)].map(async (key) => {
+        const photo = await result(photoStore.get(key));
+        if (photo) photos.set(key, photo);
+      })
+    )
+  );
+  return mapPhotos(state, (photo) => photos.get(photoKey(photo) ?? "") ?? photo);
+}
+
+export async function getPhoto(key: string): Promise<string | undefined> {
+  return (
+    unsavedPhotos.get(key) ??
+    transact("readonly", (_, photoStore) => result(photoStore.get(key)))
+  );
+}
+
+/** 이 기기에 있는 사진의 키 */
+export async function getStoredPhotoKeys(): Promise<Set<string>> {
+  const stored = await transact("readonly", (_, photoStore) =>
+    result(photoStore.getAllKeys())
+  );
+  return new Set([...unsavedPhotos.keys(), ...stored.map(String)]);
+}
+
+const photoListeners = new Map<string, Set<() => void>>();
+
+/** 다른 휴대폰에서 온 사진을 저장하고, 기다리던 화면에 알린다. */
+export async function receivePhoto(key: string, photo: string): Promise<void> {
+  await transact("readwrite", async (_, photoStore) => {
+    photoStore.put(photo, key);
+  });
+  photoListeners.get(key)?.forEach((notify) => notify());
+}
+
+export function onPhotoReceived(key: string, notify: () => void): () => void {
+  const listeners = photoListeners.get(key) ?? new Set();
+  photoListeners.set(key, listeners.add(notify));
+  return () => {
+    listeners.delete(notify);
+    if (listeners.size === 0) photoListeners.delete(key);
+  };
+}
+
+/**
+ * Supabase의 로그인 정보를 기록과 같은 곳에 둔다.
+ * 기록을 지우면 로그인도 함께 지워진다.
+ */
+export const sessionStorage = {
+  getItem: async (key: string): Promise<string | null> =>
+    (await transact("readonly", (app) => result(app.get(key)))) ?? null,
+  setItem: (key: string, value: string) =>
+    transact("readwrite", async (app) => {
+      app.put(value, key);
+    }),
+  removeItem: (key: string) =>
+    transact("readwrite", async (app) => {
+      app.delete(key);
+    }),
+};
+
 /** 저장본을 읽는다. 저장한 적이 없으면 null, 읽지 못하면 예외를 던진다. */
 export async function loadState(): Promise<unknown> {
-  const saved = await transact("readonly", async (app, photoStore) => {
+  const saved = await transact("readonly", async (app) => {
     const savedAt: number | undefined = await result(app.get(SAVED_AT_KEY));
-    if (!savedAt) return null;
-    const state: AppState = await result(app.get(STATE_KEY));
-
-    const refs = new Set<string>();
-    mapPhotos(state, (photo) => {
-      if (photo.startsWith(PHOTO_REF)) refs.add(photo);
-      return photo;
-    });
-    const photos = new Map<string, string>();
-    await Promise.all(
-      [...refs].map(async (ref) => {
-        const photo = await result(photoStore.get(ref.slice(PHOTO_REF.length)));
-        if (photo) photos.set(ref, photo);
-      })
-    );
-    return { savedAt, state, photos };
+    return savedAt ? { savedAt, state: await result(app.get(STATE_KEY)) } : null;
   });
-
   if (saved) {
-    const { savedAt, state, photos } = saved;
-    knownSavedAt = savedAt;
-    photoKeys = new Map(
-      [...photos].map(([ref, photo]) => [photo, ref.slice(PHOTO_REF.length)])
-    );
-    return mapPhotos(state, (photo) => photos.get(photo) ?? photo);
+    knownSavedAt = saved.savedAt;
+    return saved.state;
   }
   // 예전 버전이 localStorage에 남긴 기록을 이어받는다.
   const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -121,32 +189,19 @@ export async function loadState(): Promise<unknown> {
 }
 
 async function writeState(state: AppState): Promise<void> {
-  const keys = new Map<string, string>();
-  const light = mapPhotos(state, (photo) => {
-    if (!photo.startsWith("data:")) return photo;
-    const key =
-      photoKeys.get(photo) ??
-      keys.get(photo) ??
-      `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    keys.set(photo, key);
-    return PHOTO_REF + key;
-  });
-  photoKeys = keys;
-
+  const used = photoKeysIn(state);
+  const added = [...unsavedPhotos].filter(([key]) => used.has(key));
   const savedAt = Math.max(Date.now(), knownSavedAt + 1);
   knownSavedAt = savedAt;
   await transact("readwrite", async (app, photoStore) => {
-    const used = new Set<IDBValidKey>(keys.values());
-    const stored = new Set(await result(photoStore.getAllKeys()));
-    for (const [photo, key] of keys) {
-      if (!stored.has(key)) photoStore.put(photo, key);
+    for (const [key, photo] of added) photoStore.put(photo, key);
+    for (const key of await result(photoStore.getAllKeys())) {
+      if (!used.has(String(key))) photoStore.delete(key);
     }
-    for (const key of stored) {
-      if (!used.has(key)) photoStore.delete(key);
-    }
-    app.put(light, STATE_KEY);
+    app.put(state, STATE_KEY);
     app.put(savedAt, SAVED_AT_KEY);
   });
+  for (const [key] of added) unsavedPhotos.delete(key);
 }
 
 let pending: AppState | null = null;
@@ -192,5 +247,5 @@ export async function clearState(): Promise<void> {
   });
   window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   knownSavedAt = 0;
-  photoKeys = new Map();
+  unsavedPhotos.clear();
 }
