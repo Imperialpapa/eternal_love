@@ -1,0 +1,592 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  CheckSquare,
+  Pin,
+  Plus,
+  Square,
+  StickyNote,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import { useAppStore } from "@/lib/store";
+import { cn, computeSettlement, formatKRW, getTodayStr } from "@/lib/utils";
+import type { ExpenseCategory } from "@/types/domain";
+
+const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
+  date: "데이트",
+  food: "식비",
+  travel: "여행",
+  living: "생활비",
+  gift: "선물",
+  etc: "기타",
+};
+
+type LivingTab = "expenses" | "todos" | "notes";
+
+export default function LivingPage() {
+  const {
+    state,
+    currentUser,
+    addExpense,
+    toggleExpenseSettled,
+    settleAllExpenses,
+    deleteExpense,
+    addTodo,
+    toggleTodo,
+    deleteTodo,
+    addNote,
+    toggleNotePin,
+    deleteNote,
+  } = useAppStore();
+
+  const [tab, setTab] = useState<LivingTab>("expenses");
+  const today = getTodayStr();
+
+  // Expense form
+  const [expTitle, setExpTitle] = useState("");
+  const [expAmount, setExpAmount] = useState("");
+  const [expCategory, setExpCategory] = useState<ExpenseCategory>("date");
+  const [expPayerId, setExpPayerId] = useState(currentUser.id);
+  const [expSplitRatio, setExpSplitRatio] = useState(0.5);
+  const [expDate, setExpDate] = useState(today);
+  const [expMemo, setExpMemo] = useState("");
+
+  // Todo form
+  const [todoTitle, setTodoTitle] = useState("");
+  const [todoAssignee, setTodoAssignee] = useState<string>("both");
+  const [todoDueDate, setTodoDueDate] = useState(today);
+
+  // Note form
+  const [noteTitle, setNoteTitle] = useState("");
+  const [noteContent, setNoteContent] = useState("");
+
+  const settlement = useMemo(
+    () =>
+      computeSettlement(state.expenses, state.users[0].id, state.users[1].id),
+    [state.expenses, state.users]
+  );
+
+  const transferFromUser = state.users.find(
+    (u) => u.id === settlement.transferFrom
+  );
+  const transferToUser = state.users.find(
+    (u) => u.id === settlement.transferTo
+  );
+
+  const sortedNotes = useMemo(
+    () =>
+      [...state.notes].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+    [state.notes]
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wider text-rosewood-500">
+          Shared Living · 공동 생활
+        </p>
+        <h1 className="mt-1 font-serif text-2xl font-bold text-warmgray-900">
+          투명하고 편안한 두 사람의 생활 관리
+        </h1>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: "expenses", label: "공동 지출 & 정산", icon: Wallet },
+          { id: "todos", label: "함께 할 일", icon: CheckSquare },
+          { id: "notes", label: "공동 메모", icon: StickyNote },
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setTab(item.id as LivingTab)}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold transition",
+                tab === item.id
+                  ? "bg-rosewood-500 text-white shadow-card"
+                  : "bg-white border border-cream-200 text-warmgray-600 hover:bg-cream-50"
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: Expenses & Auto Settlement */}
+      {tab === "expenses" && (
+        <div className="space-y-6">
+          {/* Settlement Summary Banner */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="card-surface p-5">
+              <p className="text-xs font-semibold text-warmgray-500">
+                누적 공동 지출
+              </p>
+              <p className="mt-1.5 text-2xl font-bold text-warmgray-900">
+                {formatKRW(settlement.totalAmount)}
+              </p>
+              <p className="mt-1 text-xs text-warmgray-500">
+                {state.users[0].nickname} {formatKRW(settlement.userAPaid)} ·{" "}
+                {state.users[1].nickname} {formatKRW(settlement.userBPaid)}
+              </p>
+            </div>
+
+            <div className="card-surface p-5">
+              <p className="text-xs font-semibold text-warmgray-500">
+                미정산 금액 합계
+              </p>
+              <p className="mt-1.5 text-2xl font-bold text-amber-700">
+                {formatKRW(settlement.unsettledAmount)}
+              </p>
+              <p className="mt-1 text-xs text-warmgray-500">
+                미정산 {state.expenses.filter((e) => !e.isSettled).length}건
+              </p>
+            </div>
+
+            <div className="rounded-3xl border border-rosewood-200 bg-gradient-to-br from-rosewood-50 to-cream-50 p-5 flex flex-col justify-between">
+              <div>
+                <p className="text-xs font-semibold text-rosewood-600">
+                  자동 정산 가이드
+                </p>
+                {settlement.transferAmount > 0 &&
+                transferFromUser &&
+                transferToUser ? (
+                  <p className="mt-1.5 text-base font-bold text-warmgray-900">
+                    {transferFromUser.avatarEmoji} {transferFromUser.nickname} →{" "}
+                    {transferToUser.avatarEmoji} {transferToUser.nickname}님께{" "}
+                    <span className="text-rosewood-600">
+                      {formatKRW(settlement.transferAmount)}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-base font-bold text-sage-600">
+                    모든 공동 지출이 깔끔하게 정산되었어요 ✨
+                  </p>
+                )}
+              </div>
+              {settlement.transferAmount > 0 && (
+                <button
+                  onClick={settleAllExpenses}
+                  className="mt-3 btn-primary text-xs py-2"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  전체 정산 완료 처리
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Expense List */}
+            <div className="lg:col-span-7 space-y-2.5">
+              {state.expenses.map((exp) => {
+                const payer =
+                  state.users.find((u) => u.id === exp.payerId) ?? currentUser;
+                return (
+                  <div
+                    key={exp.id}
+                    className="card-surface p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="pill-badge bg-cream-100 text-warmgray-700">
+                          {EXPENSE_LABELS[exp.category]}
+                        </span>
+                        <span className="text-xs text-warmgray-500">
+                          {exp.date} · 결제: {payer.avatarEmoji}{" "}
+                          {payer.nickname}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm font-bold text-warmgray-900">
+                        {exp.title}
+                      </p>
+                      {exp.memo && (
+                        <p className="text-xs text-warmgray-500">{exp.memo}</p>
+                      )}
+                    </div>
+
+                    <div className="text-right shrink-0 space-y-1">
+                      <p className="text-base font-bold text-warmgray-900">
+                        {formatKRW(exp.amount)}
+                      </p>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => toggleExpenseSettled(exp.id)}
+                          className={cn(
+                            "rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
+                            exp.isSettled
+                              ? "bg-sage-100 text-sage-600"
+                              : "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                          )}
+                        >
+                          {exp.isSettled ? "정산 완료" : "정산 대기"}
+                        </button>
+                        <button
+                          onClick={() => deleteExpense(exp.id)}
+                          className="text-warmgray-400 hover:text-rosewood-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Add Expense Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!expTitle.trim() || !expAmount) return;
+                addExpense({
+                  title: expTitle.trim(),
+                  amount: Number(expAmount),
+                  category: expCategory,
+                  payerId: expPayerId,
+                  splitRatio: expSplitRatio,
+                  date: expDate,
+                  isSettled: false,
+                  memo: expMemo.trim(),
+                });
+                setExpTitle("");
+                setExpAmount("");
+                setExpMemo("");
+              }}
+              className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
+            >
+              <h2 className="text-base font-bold text-warmgray-900">
+                공동 지출 기록
+              </h2>
+              <div>
+                <label className="text-xs font-semibold text-warmgray-600">
+                  지출 내역
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={expTitle}
+                  onChange={(e) => setExpTitle(e.target.value)}
+                  placeholder="예: 주말 성수동 디너"
+                  className="input-field mt-1"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-warmgray-600">
+                    금액 (원)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={expAmount}
+                    onChange={(e) => setExpAmount(e.target.value)}
+                    placeholder="54000"
+                    className="input-field mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-warmgray-600">
+                    카테고리
+                  </label>
+                  <select
+                    value={expCategory}
+                    onChange={(e) =>
+                      setExpCategory(e.target.value as ExpenseCategory)
+                    }
+                    className="input-field mt-1"
+                  >
+                    {(Object.keys(EXPENSE_LABELS) as ExpenseCategory[]).map(
+                      (c) => (
+                        <option key={c} value={c}>
+                          {EXPENSE_LABELS[c]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-warmgray-600">
+                    결제한 사람
+                  </label>
+                  <select
+                    value={expPayerId}
+                    onChange={(e) => setExpPayerId(e.target.value)}
+                    className="input-field mt-1"
+                  >
+                    {state.users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.avatarEmoji} {u.nickname}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-warmgray-600">
+                    분담 비율
+                  </label>
+                  <select
+                    value={expSplitRatio}
+                    onChange={(e) => setExpSplitRatio(Number(e.target.value))}
+                    className="input-field mt-1"
+                  >
+                    <option value={0.5}>50 : 50 반반</option>
+                    <option value={0.7}>결제자 70% : 30%</option>
+                    <option value={1}>결제자 전액 부담</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-warmgray-600">
+                    날짜
+                  </label>
+                  <input
+                    type="date"
+                    value={expDate}
+                    onChange={(e) => setExpDate(e.target.value)}
+                    className="input-field mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-warmgray-600">
+                    메모
+                  </label>
+                  <input
+                    type="text"
+                    value={expMemo}
+                    onChange={(e) => setExpMemo(e.target.value)}
+                    placeholder="선택 사항"
+                    className="input-field mt-1"
+                  />
+                </div>
+              </div>
+
+              <button type="submit" className="btn-primary w-full">
+                <Plus className="h-4 w-4" /> 지출 추가
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Shared Todos */}
+      {tab === "todos" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 space-y-2.5">
+            {state.todos.map((todo) => {
+              const assigneeLabel =
+                todo.assigneeId === "both"
+                  ? "💑 함께"
+                  : (() => {
+                      const u = state.users.find((x) => x.id === todo.assigneeId);
+                      return u ? `${u.avatarEmoji} ${u.nickname}` : "함께";
+                    })();
+              return (
+                <div
+                  key={todo.id}
+                  className="card-surface p-4 flex items-center justify-between gap-3"
+                >
+                  <button
+                    onClick={() => toggleTodo(todo.id)}
+                    className="flex items-center gap-3 text-left flex-1 min-w-0"
+                  >
+                    {todo.isCompleted ? (
+                      <CheckSquare className="h-5 w-5 text-rosewood-500 shrink-0" />
+                    ) : (
+                      <Square className="h-5 w-5 text-warmgray-400 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p
+                        className={cn(
+                          "text-sm font-semibold text-warmgray-900",
+                          todo.isCompleted && "line-through text-warmgray-400"
+                        )}
+                      >
+                        {todo.title}
+                      </p>
+                      <p className="text-xs text-warmgray-500">
+                        담당: {assigneeLabel}
+                        {todo.dueDate && ` · 마감 ${todo.dueDate}`}
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => deleteTodo(todo.id)}
+                    className="text-warmgray-400 hover:text-rosewood-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!todoTitle.trim()) return;
+              addTodo({
+                title: todoTitle.trim(),
+                assigneeId: todoAssignee,
+                dueDate: todoDueDate,
+              });
+              setTodoTitle("");
+            }}
+            className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
+          >
+            <h2 className="text-base font-bold text-warmgray-900">
+              함께 할 일 추가
+            </h2>
+            <div>
+              <label className="text-xs font-semibold text-warmgray-600">
+                할 일 내용
+              </label>
+              <input
+                type="text"
+                required
+                value={todoTitle}
+                onChange={(e) => setTodoTitle(e.target.value)}
+                placeholder="예: 주말 장보기 목록 정리"
+                className="input-field mt-1"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-warmgray-600">
+                  담당자
+                </label>
+                <select
+                  value={todoAssignee}
+                  onChange={(e) => setTodoAssignee(e.target.value)}
+                  className="input-field mt-1"
+                >
+                  <option value="both">💑 함께</option>
+                  {state.users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.avatarEmoji} {u.nickname}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-warmgray-600">
+                  목표일
+                </label>
+                <input
+                  type="date"
+                  value={todoDueDate}
+                  onChange={(e) => setTodoDueDate(e.target.value)}
+                  className="input-field mt-1"
+                />
+              </div>
+            </div>
+            <button type="submit" className="btn-primary w-full">
+              <Plus className="h-4 w-4" /> 할 일 등록
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 3: Shared Notes */}
+      {tab === "notes" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 h-fit">
+            {sortedNotes.map((note) => {
+              const author =
+                state.users.find((u) => u.id === note.authorId) ?? currentUser;
+              return (
+                <div
+                  key={note.id}
+                  className={cn(
+                    "card-surface p-5 flex flex-col justify-between gap-3",
+                    note.pinned && "border-rosewood-200 bg-rosewood-50/30"
+                  )}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-warmgray-900">
+                        {note.title}
+                      </h3>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => toggleNotePin(note.id)}
+                          className={cn(
+                            "rounded-lg p-1",
+                            note.pinned
+                              ? "text-rosewood-500"
+                              : "text-warmgray-400 hover:text-warmgray-700"
+                          )}
+                          title="상단 고정"
+                        >
+                          <Pin className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => deleteNote(note.id)}
+                          className="rounded-lg p-1 text-warmgray-400 hover:text-rosewood-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-warmgray-700">
+                      {note.content}
+                    </p>
+                  </div>
+                  <p className="text-[11px] text-warmgray-400">
+                    작성: {author.avatarEmoji} {author.nickname}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addNote(noteTitle, noteContent);
+              setNoteTitle("");
+              setNoteContent("");
+            }}
+            className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
+          >
+            <h2 className="text-base font-bold text-warmgray-900">
+              새 공동 메모 작성
+            </h2>
+            <input
+              type="text"
+              required
+              value={noteTitle}
+              onChange={(e) => setNoteTitle(e.target.value)}
+              placeholder="메모 제목 (예: 주말 장보기 리스트)"
+              className="input-field"
+            />
+            <textarea
+              rows={5}
+              required
+              value={noteContent}
+              onChange={(e) => setNoteContent(e.target.value)}
+              placeholder="함께 기억할 내용을 자유롭게 적어보세요..."
+              className="input-field resize-none"
+            />
+            <button type="submit" className="btn-primary w-full">
+              <Plus className="h-4 w-4" /> 메모 저장
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

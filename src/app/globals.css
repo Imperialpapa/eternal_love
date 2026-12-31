@@ -1,0 +1,62 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #fdfbf8;
+    color: #302a25;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background: radial-gradient(
+        circle at 12% 8%,
+        rgba(255, 228, 230, 0.45),
+        transparent 38%
+      ),
+      radial-gradient(
+        circle at 88% 12%,
+        rgba(228, 236, 229, 0.45),
+        transparent 36%
+      ),
+      #fdfbf8;
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  .card-surface {
+    @apply rounded-3xl border border-cream-200/80 bg-white/85 backdrop-blur-md shadow-soft transition-all;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-rosewood-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rosewood-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-cream-300 bg-cream-50 px-4 py-2.5 text-sm font-medium text-warmgray-800 transition hover:bg-cream-100 active:scale-[0.98];
+  }
+
+  .input-field {
+    @apply w-full rounded-2xl border border-cream-300/90 bg-white px-4 py-2.5 text-sm text-warmgray-900 placeholder:text-warmgray-400 focus:border-rosewood-400 focus:outline-none focus:ring-2 focus:ring-rosewood-100;
+  }
+
+  .pill-badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium;
+  }
+}
+
+/* Custom warm scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(168, 159, 149, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

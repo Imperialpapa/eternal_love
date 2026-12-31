@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+.next/
+out/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS & Logs
+.DS_Store
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.vercel
+tsconfig.tsbuildinfo
+
+# 기획 문서 (공개 저장소에 올리지 않음)
+*.docx

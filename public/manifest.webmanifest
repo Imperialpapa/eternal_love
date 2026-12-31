@@ -1,0 +1,19 @@
+{
+  "name": "OUR DAYS — Eternal Love",
+  "short_name": "OUR DAYS",
+  "description": "Together, Every Day. 두 사람이 일상을 공유하고, 공동 생활을 계획하며, 함께한 시간을 축적하는 커플 라이프 플랫폼",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FDFBF8",
+  "theme_color": "#E85D75",
+  "orientation": "portrait-primary",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
