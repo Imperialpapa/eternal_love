@@ -17,30 +17,44 @@ import {
 import { EmptyHint } from "@/components/ui/EmptyHint";
 import {
   buildLocalSuggestion,
+  getAssistantTitle,
   type AssistantRequest,
   type AssistantResult,
 } from "@/lib/assistant";
 import { HAS_SERVER, confirmDelete } from "@/lib/browser";
+import { plural, t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
 import { cn, getTodayStr, getUpcomingEvents } from "@/lib/utils";
 import type { BucketCategory, BucketStatus } from "@/types/domain";
 
 const STATUS_META: Record<
   BucketStatus,
-  { label: string; badge: string }
+  { label: () => string; badge: string }
 > = {
-  wish: { label: "희망", badge: "bg-cream-100 text-warmgray-700" },
-  planning: { label: "계획 중", badge: "bg-amber-50 text-amber-700" },
-  in_progress: { label: "진행 중", badge: "bg-rosewood-50 text-rosewood-600" },
-  completed: { label: "완료", badge: "bg-sage-100 text-sage-600" },
+  wish: {
+    label: () => t("희망", "Wish"),
+    badge: "bg-cream-100 text-warmgray-700",
+  },
+  planning: {
+    label: () => t("계획 중", "Planning"),
+    badge: "bg-amber-50 text-amber-700",
+  },
+  in_progress: {
+    label: () => t("진행 중", "In progress"),
+    badge: "bg-rosewood-50 text-rosewood-600",
+  },
+  completed: {
+    label: () => t("완료", "Done"),
+    badge: "bg-sage-100 text-sage-600",
+  },
 };
 
-const CAT_LABELS: Record<BucketCategory, string> = {
-  travel: "여행",
-  living: "생활",
-  finance: "재무 · 저축",
-  hobby: "취미 · 체험",
-  milestone: "마일스톤",
+const CAT_LABELS: Record<BucketCategory, () => string> = {
+  travel: () => t("여행", "Travel"),
+  living: () => t("생활", "Daily life"),
+  finance: () => t("재무 · 저축", "Savings"),
+  hobby: () => t("취미 · 체험", "Hobbies"),
+  milestone: () => t("마일스톤", "Milestone"),
 };
 
 type AiAction = AssistantRequest["action"];
@@ -48,19 +62,22 @@ type AiAction = AssistantRequest["action"];
 async function requestSuggestion(
   payload: AssistantRequest
 ): Promise<AssistantResult> {
-  if (!HAS_SERVER) return buildLocalSuggestion(payload);
-  const res = await fetch("/api/ai/assistant/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "AI 요청 실패");
-  return data;
+  if (HAS_SERVER) {
+    const res = await fetch("/api/ai/assistant/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const answer = await res.json();
+    if (answer) return { ...answer, title: getAssistantTitle(payload.action) };
+  }
+  return buildLocalSuggestion(payload);
 }
 
 export default function FuturePage() {
   const {
+    language,
     state,
     currentUser,
     updateCurrentUser,
@@ -107,6 +124,7 @@ export default function FuturePage() {
       // 설계서 8장: 선택 동의한 데이터 범위만 최소화하여 서버로 전송
       const payload: AssistantRequest = {
         action,
+        language,
         coupleName: state.couple.coupleName,
         startedAt: state.couple.startedAt,
         consent,
@@ -156,9 +174,12 @@ export default function FuturePage() {
       };
 
       setAiResult(await requestSuggestion(payload));
-    } catch (err) {
+    } catch {
       setAiError(
-        err instanceof Error ? err.message : "AI 분석 중 오류가 발생했습니다."
+        t(
+          "AI 분석 중 오류가 발생했습니다.",
+          "Something went wrong while making the suggestion."
+        )
       );
     } finally {
       setAiLoading(false);
@@ -169,10 +190,16 @@ export default function FuturePage() {
     <div className="space-y-8">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-rosewood-500">
-          Our Future & AI Assistant · 우리의 미래
+          {t(
+            "Our Future & AI Assistant · 우리의 미래",
+            "Our Future & AI Assistant"
+          )}
         </p>
         <h1 className="mt-1 font-serif text-2xl font-bold text-warmgray-900">
-          함께 그리는 버킷리스트와 커플 어시스턴트
+          {t(
+            "함께 그리는 버킷리스트와 커플 어시스턴트",
+            "Your bucket list and couple assistant"
+          )}
         </h1>
       </div>
 
@@ -185,11 +212,16 @@ export default function FuturePage() {
             </div>
             <div>
               <h2 className="text-base font-bold text-warmgray-900">
-                공동 버킷리스트 달성 현황
+                {t("공동 버킷리스트 달성 현황", "Bucket list progress")}
               </h2>
               <p className="text-xs text-warmgray-500">
-                총 {state.bucketLists.length}개 목표 중 {completedCount}개 완료 ·
-                평균 진행률 {avgProgress}%
+                {t(
+                  `총 ${state.bucketLists.length}개 목표 중 ${completedCount}개 완료 · 평균 진행률 ${avgProgress}%`,
+                  `${completedCount} of ${plural(
+                    state.bucketLists.length,
+                    "goal"
+                  )} done · ${avgProgress}% on average`
+                )}
               </p>
             </div>
           </div>
@@ -207,14 +239,16 @@ export default function FuturePage() {
           {/* Bucket list cards */}
           <div className="lg:col-span-7 space-y-3">
             {state.bucketLists.length === 0 && (
-              <EmptyHint>아직 등록한 목표가 없어요.</EmptyHint>
+              <EmptyHint>
+                {t("아직 등록한 목표가 없어요.", "No goals yet.")}
+              </EmptyHint>
             )}
             {state.bucketLists.map((item) => (
               <div key={item.id} className="card-surface p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="pill-badge bg-cream-100 text-warmgray-700">
-                      {CAT_LABELS[item.category]}
+                      {CAT_LABELS[item.category]()}
                     </span>
                     <span
                       className={cn(
@@ -222,17 +256,17 @@ export default function FuturePage() {
                         STATUS_META[item.status].badge
                       )}
                     >
-                      {STATUS_META[item.status].label}
+                      {STATUS_META[item.status].label()}
                     </span>
                     <span className="text-xs text-warmgray-400">
-                      목표일: {item.targetDate}
+                      {t("목표일", "Target")}: {item.targetDate}
                     </span>
                   </div>
                   <button
                     onClick={() =>
                       confirmDelete(item.title) && deleteBucketItem(item.id)
                     }
-                    aria-label={`${item.title} 삭제`}
+                    aria-label={t(`${item.title} 삭제`, `Delete ${item.title}`)}
                     className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -290,10 +324,12 @@ export default function FuturePage() {
                     }}
                     className="rounded-xl border border-cream-300 bg-cream-50 px-2.5 py-1 text-xs font-semibold text-warmgray-700"
                   >
-                    <option value="wish">희망</option>
-                    <option value="planning">계획 중</option>
-                    <option value="in_progress">진행 중</option>
-                    <option value="completed">완료</option>
+                    <option value="wish">{t("희망", "Wish")}</option>
+                    <option value="planning">{t("계획 중", "Planning")}</option>
+                    <option value="in_progress">
+                      {t("진행 중", "In progress")}
+                    </option>
+                    <option value="completed">{t("완료", "Done")}</option>
                   </select>
                 </div>
               </div>
@@ -320,25 +356,28 @@ export default function FuturePage() {
             className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
           >
             <h2 className="text-base font-bold text-warmgray-900">
-              새 공동 목표 추가
+              {t("새 공동 목표 추가", "Add a shared goal")}
             </h2>
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                목표 제목
+                {t("목표 제목", "Goal")}
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="예: 함께 하프 마라톤 완주하기"
+                placeholder={t(
+                  "예: 함께 하프 마라톤 완주하기",
+                  "e.g. Run a half marathon"
+                )}
                 className="input-field mt-1"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  카테고리
+                  {t("카테고리", "Category")}
                 </label>
                 <select
                   value={category}
@@ -349,14 +388,14 @@ export default function FuturePage() {
                 >
                   {(Object.keys(CAT_LABELS) as BucketCategory[]).map((c) => (
                     <option key={c} value={c}>
-                      {CAT_LABELS[c]}
+                      {CAT_LABELS[c]()}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  목표일
+                  {t("목표일", "Target date")}
                 </label>
                 <input
                   type="date"
@@ -368,14 +407,14 @@ export default function FuturePage() {
             </div>
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                담당자
+                {t("담당자", "Who")}
               </label>
               <select
                 value={assigneeId}
                 onChange={(e) => setAssigneeId(e.target.value)}
                 className="input-field mt-1"
               >
-                <option value="both">💑 함께</option>
+                <option value="both">{t("💑 함께", "💑 Together")}</option>
                 {state.users.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.avatarEmoji} {u.nickname}
@@ -385,18 +424,22 @@ export default function FuturePage() {
             </div>
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                상세 계획
+                {t("상세 계획", "Plan")}
               </label>
               <textarea
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="어떻게 이루고 싶은지 적어보세요"
+                placeholder={t(
+                  "어떻게 이루고 싶은지 적어보세요",
+                  "How do you want to make it happen?"
+                )}
                 className="input-field mt-1 resize-none"
               />
             </div>
             <button type="submit" className="btn-primary w-full">
-              <Plus className="h-4 w-4" /> 버킷리스트 등록
+              <Plus className="h-4 w-4" />{" "}
+              {t("버킷리스트 등록", "Add to bucket list")}
             </button>
           </form>
         </div>
@@ -411,12 +454,18 @@ export default function FuturePage() {
             </div>
             <div>
               <h2 className="text-lg font-bold text-warmgray-900">
-                AI 커플 어시스턴트
+                {t("AI 커플 어시스턴트", "AI couple assistant")}
               </h2>
               <p className="text-xs text-warmgray-600">
                 {HAS_SERVER
-                  ? "선택 동의한 데이터만 최소한으로 분석하여 두 사람에게 꼭 맞는 제안을 드립니다."
-                  : "아직 AI에 연결되지 않아, 이 기기의 기록을 정해진 틀에 넣어 제안해요. 기록은 밖으로 보내지 않아요."}
+                  ? t(
+                      "선택 동의한 데이터만 최소한으로 분석하여 두 사람에게 꼭 맞는 제안을 드립니다.",
+                      "Uses only the data you allow to make suggestions that fit the two of you."
+                    )
+                  : t(
+                      "아직 AI에 연결되지 않아, 이 기기의 기록을 정해진 틀에 넣어 제안해요. 기록은 밖으로 보내지 않아요.",
+                      "AI isn't connected yet, so suggestions are made on this device from templates and your records. Nothing is sent anywhere."
+                    )}
               </p>
             </div>
           </div>
@@ -425,7 +474,7 @@ export default function FuturePage() {
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-cream-200 bg-white/90 px-3.5 py-2.5 text-xs">
             <ShieldCheck className="h-4 w-4 text-sage-600 shrink-0" />
             <span className="font-semibold text-warmgray-700 mr-1">
-              AI 분석 동의:
+              {t("AI 분석 동의:", "It may use:")}
             </span>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -433,7 +482,7 @@ export default function FuturePage() {
                 checked={currentUser.aiConsent.schedule}
                 onChange={() => toggleConsent("schedule")}
               />
-              일정
+              {t("일정", "Schedule")}
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -441,7 +490,7 @@ export default function FuturePage() {
                 checked={currentUser.aiConsent.memories}
                 onChange={() => toggleConsent("memories")}
               />
-              공동 추억
+              {t("공동 추억", "Shared memories")}
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -449,7 +498,7 @@ export default function FuturePage() {
                 checked={currentUser.aiConsent.emotions}
                 onChange={() => toggleConsent("emotions")}
               />
-              감정 기록(민감)
+              {t("감정 기록(민감)", "Moods (sensitive)")}
             </label>
           </div>
         </div>
@@ -459,27 +508,27 @@ export default function FuturePage() {
           {[
             {
               id: "free_time" as AiAction,
-              label: "만날 시간 & 데이트 제안",
+              label: t("만날 시간 & 데이트 제안", "Time to meet & date ideas"),
               icon: CalendarClock,
             },
             {
               id: "anniversary_message" as AiAction,
-              label: "기념일 메시지 초안",
+              label: t("기념일 메시지 초안", "Anniversary message draft"),
               icon: HeartHandshake,
             },
             {
               id: "trip_plan" as AiAction,
-              label: "여행 일정 초안 생성",
+              label: t("여행 일정 초안 생성", "Trip plan draft"),
               icon: Map,
             },
             {
               id: "bucket_analysis" as AiAction,
-              label: "버킷리스트 현황 분석",
+              label: t("버킷리스트 현황 분석", "Bucket list review"),
               icon: Compass,
             },
             {
               id: "monthly_summary" as AiAction,
-              label: "지난 한 달 추억 요약",
+              label: t("지난 한 달 추억 요약", "Memories of the past month"),
               icon: Sparkles,
             },
           ].map((btn) => {
@@ -504,7 +553,10 @@ export default function FuturePage() {
         {aiLoading && (
           <div className="flex items-center gap-2 rounded-2xl bg-white p-5 text-sm text-warmgray-600 border border-cream-200">
             <Loader2 className="h-4 w-4 animate-spin text-rosewood-500" />
-            동의하신 데이터를 바탕으로 맞춤 제안을 작성하고 있어요...
+            {t(
+              "동의하신 데이터를 바탕으로 맞춤 제안을 작성하고 있어요...",
+              "Writing a suggestion from the data you allowed..."
+            )}
           </div>
         )}
 
@@ -516,9 +568,9 @@ export default function FuturePage() {
 
         {aiResult && !aiLoading && (
           <div className="rounded-2xl border border-rosewood-200 bg-white p-5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-warmgray-900 flex items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-rosewood-500" />
+                <Sparkles className="h-4 w-4 shrink-0 text-rosewood-500" />
                 {aiResult.title}
               </h3>
               <span className="pill-badge bg-cream-100 text-warmgray-600 text-[10px]">

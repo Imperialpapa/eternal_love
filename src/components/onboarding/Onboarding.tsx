@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Heart, Smartphone } from "lucide-react";
+import { LanguageSwitch } from "@/components/ui/LanguageSwitch";
+import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
 import { isInstalledApp, isIOS } from "@/lib/browser";
 import { getTodayStr } from "@/lib/utils";
@@ -10,14 +12,23 @@ import { getTodayStr } from "@/lib/utils";
 /** 기록이 엉뚱한 곳에 쌓이지 않도록, 시작하기 전에 알려야 할 내용 */
 function getInstallTip(): string | null {
   if (/KAKAOTALK/i.test(navigator.userAgent)) {
-    return "카카오톡 안에서 열린 화면이에요. 메뉴에서 '다른 브라우저로 열기'(아이폰은 'Safari로 열기')를 누른 뒤 시작해 주세요. 여기서 쓴 기록은 다른 브라우저에서 보이지 않아요.";
+    return t(
+      "카카오톡 안에서 열린 화면이에요. 메뉴에서 '다른 브라우저로 열기'(아이폰은 'Safari로 열기')를 누른 뒤 시작해 주세요. 여기서 쓴 기록은 다른 브라우저에서 보이지 않아요.",
+      "This page is open inside KakaoTalk. Open the menu and choose to open it in another browser (Safari on iPhone) before you start. Records you write here won't show up in other browsers."
+    );
   }
   if (isInstalledApp()) return null;
   if (isIOS()) {
-    return "먼저 Safari의 공유 버튼 → '홈 화면에 추가'를 누르고, 홈 화면에 생긴 아이콘으로 열어서 시작해 주세요. Safari에서 쓴 기록은 홈 화면 앱으로 옮겨지지 않아요.";
+    return t(
+      "먼저 Safari의 공유 버튼 → '홈 화면에 추가'를 누르고, 홈 화면에 생긴 아이콘으로 열어서 시작해 주세요. Safari에서 쓴 기록은 홈 화면 앱으로 옮겨지지 않아요.",
+      "First tap Share in Safari → “Add to Home Screen”, then start from the new icon on your Home Screen. Records you write in Safari don't move to the Home Screen app."
+    );
   }
   if (/Android/i.test(navigator.userAgent)) {
-    return "브라우저 메뉴(⋮) → '홈 화면에 추가'를 누르면 앱처럼 쓸 수 있어요.";
+    return t(
+      "브라우저 메뉴(⋮) → '홈 화면에 추가'를 누르면 앱처럼 쓸 수 있어요.",
+      "Browser menu (⋮) → “Add to Home screen” lets you use it like an app."
+    );
   }
   return null;
 }
@@ -26,14 +37,12 @@ export function Onboarding() {
   const { startCouple, startWithSample, importDataJson } = useAppStore();
   const router = useRouter();
   const today = getTodayStr();
+  const tip = getInstallTip();
   const [myName, setMyName] = useState("");
   const [partnerName, setPartnerName] = useState("");
   const [startedAt, setStartedAt] = useState("");
-  const [tip, setTip] = useState<string | null>(null);
   const [importError, setImportError] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => setTip(getInstallTip()), []);
 
   const handleStart = (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +70,9 @@ export function Onboarding() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
+      <div className="mb-6 flex justify-end">
+        <LanguageSwitch />
+      </div>
       <div className="flex items-center gap-3">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-rosewood-400 to-rosewood-600 text-white shadow-card">
           <Heart className="h-6 w-6 fill-white" />
@@ -84,7 +96,7 @@ export function Onboarding() {
 
       <form onSubmit={handleStart} className="card-surface mt-6 space-y-4 p-6">
         <h2 className="text-base font-bold text-warmgray-900">
-          우리 공간 만들기
+          {t("우리 공간 만들기", "Create your space")}
         </h2>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -92,7 +104,7 @@ export function Onboarding() {
               htmlFor="my-name"
               className="text-xs font-semibold text-warmgray-600"
             >
-              내 애칭
+              {t("내 애칭", "My nickname")}
             </label>
             <input
               id="my-name"
@@ -109,7 +121,7 @@ export function Onboarding() {
               htmlFor="partner-name"
               className="text-xs font-semibold text-warmgray-600"
             >
-              상대방 애칭
+              {t("상대방 애칭", "Partner's nickname")}
             </label>
             <input
               id="partner-name"
@@ -127,7 +139,7 @@ export function Onboarding() {
             htmlFor="started-at"
             className="text-xs font-semibold text-warmgray-600"
           >
-            처음 만난 날
+            {t("처음 만난 날", "The day you met")}
           </label>
           <input
             id="started-at"
@@ -140,11 +152,13 @@ export function Onboarding() {
           />
         </div>
         <button type="submit" className="btn-primary w-full">
-          시작하기
+          {t("시작하기", "Start")}
         </button>
         <p className="text-xs leading-relaxed text-warmgray-500">
-          기록은 이 기기 안에만 저장되고 서버로 보내지 않아요. 아직 두 휴대폰이
-          서로 연결되지는 않아요.
+          {t(
+            "기록은 이 기기 안에만 저장되고 서버로 보내지 않아요. 아직 두 휴대폰이 서로 연결되지는 않아요.",
+            "Your records stay on this device and are never sent to a server. Two phones can't be connected yet."
+          )}
         </p>
       </form>
 
@@ -154,14 +168,14 @@ export function Onboarding() {
           onClick={handleSample}
           className="py-2 hover:underline"
         >
-          샘플로 둘러보기
+          {t("샘플로 둘러보기", "Look around with a sample")}
         </button>
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
           className="py-2 hover:underline"
         >
-          백업 파일 불러오기
+          {t("백업 파일 불러오기", "Open a backup file")}
         </button>
         <input
           ref={fileRef}
@@ -173,7 +187,10 @@ export function Onboarding() {
       </div>
       {importError && (
         <p role="alert" className="mt-2 text-center text-sm text-rosewood-700">
-          OUR DAYS에서 내려받은 백업 파일(.json)이 아니에요.
+          {t(
+            "OUR DAYS에서 내려받은 백업 파일(.json)이 아니에요.",
+            "This isn't a backup file (.json) saved from OUR DAYS."
+          )}
         </p>
       )}
     </div>

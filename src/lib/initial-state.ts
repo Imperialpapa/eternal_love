@@ -1,4 +1,5 @@
-import type { AppState, UserProfile } from "@/types/domain";
+import { t } from "@/lib/language";
+import type { AnniversaryItem, AppState, UserProfile } from "@/types/domain";
 
 export interface CoupleSetup {
   myName: string;
@@ -8,6 +9,13 @@ export interface CoupleSetup {
 
 /** 만난 날을 바꾸면 함께 바뀌어야 하는 기념일 */
 export const FIRST_DAY_ANNIVERSARY_ID = "anniv-start";
+
+const getFirstDayTitle = () => t("우리가 처음 만난 날", "The day we met");
+
+/** 첫 기념일은 앱이 붙인 이름이라, 저장할 때와 상관없이 지금 언어로 보여 준다. */
+export function getAnniversaryTitle({ id, title }: AnniversaryItem): string {
+  return id === FIRST_DAY_ANNIVERSARY_ID ? getFirstDayTitle() : title;
+}
 
 function createProfile(
   id: string,
@@ -43,7 +51,10 @@ export function createEmptyState({
     ],
     couple: {
       id: "couple-local",
-      coupleName: `${myName} ♥ ${partnerName}의 OUR DAYS`,
+      coupleName: t(
+        `${myName} ♥ ${partnerName}의 OUR DAYS`,
+        `${myName} ♥ ${partnerName}'s OUR DAYS`
+      ),
       startedAt,
       inviteCode: "",
       status: "pending",
@@ -57,7 +68,7 @@ export function createEmptyState({
     anniversaries: [
       {
         id: FIRST_DAY_ANNIVERSARY_ID,
-        title: "우리가 처음 만난 날",
+        title: getFirstDayTitle(),
         date: startedAt,
         isRecurringYearly: true,
       },

@@ -17,6 +17,7 @@ export type CultureKind = "movie" | "book" | "trip";
 export type NotificationType =
   | "question"
   | "mood"
+  | "gratitude"
   | "message"
   | "event"
   | "anniversary"
@@ -223,7 +224,8 @@ export interface AppNotification {
   id: string;
   recipientId: string;
   type: NotificationType;
-  title: string;
+  /** 문장을 그대로 저장하던 때의 알림과 샘플에만 있다. 없으면 종류를 보고 만든다. */
+  title?: string;
   body: string;
   targetUrl: string;
   isRead: boolean;

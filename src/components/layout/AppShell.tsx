@@ -20,36 +20,66 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { t } from "@/lib/language";
+import { describeNotification } from "@/lib/notifications";
 import { useAppStore } from "@/lib/store";
 import { cn, getDaysTogether } from "@/lib/utils";
 import { CoupleConnectModal } from "@/components/couple/CoupleConnectModal";
 import { Onboarding } from "@/components/onboarding/Onboarding";
 
 const NAV_ITEMS = [
-  { href: "/", label: "홈", shortLabel: "홈", icon: Home },
-  { href: "/story", label: "우리 이야기", shortLabel: "이야기", icon: MessageCircleHeart },
-  { href: "/calendar", label: "공동 캘린더", shortLabel: "캘린더", icon: CalendarDays },
-  { href: "/memories", label: "추억 앨범", shortLabel: "추억", icon: Images },
-  { href: "/places", label: "함께 가고 싶은 곳", shortLabel: "장소", icon: MapPin },
-  { href: "/living", label: "공동 생활", shortLabel: "생활", icon: Wallet },
-  { href: "/future", label: "우리의 미래", shortLabel: "미래·AI", icon: Compass },
-  { href: "/settings", label: "설정", shortLabel: "설정", icon: Settings },
+  { href: "/", label: () => t("홈", "Home"), icon: Home },
+  {
+    href: "/story",
+    label: () => t("우리 이야기", "Our story"),
+    icon: MessageCircleHeart,
+  },
+  {
+    href: "/calendar",
+    label: () => t("공동 캘린더", "Shared calendar"),
+    icon: CalendarDays,
+  },
+  { href: "/memories", label: () => t("추억 앨범", "Memories"), icon: Images },
+  {
+    href: "/places",
+    label: () => t("함께 가고 싶은 곳", "Places to go together"),
+    icon: MapPin,
+  },
+  {
+    href: "/living",
+    label: () => t("공동 생활", "Shared living"),
+    icon: Wallet,
+  },
+  {
+    href: "/future",
+    label: () => t("우리의 미래", "Our future"),
+    icon: Compass,
+  },
+  { href: "/settings", label: () => t("설정", "Settings"), icon: Settings },
 ];
 
 const MOBILE_TABS = [
-  { href: "/", label: "홈", icon: Home },
-  { href: "/story", label: "이야기", icon: MessageCircleHeart },
-  { href: "/calendar", label: "캘린더", icon: CalendarDays },
-  { href: "/memories", label: "추억", icon: Images },
-  { href: "/living", label: "생활", icon: Wallet },
-  { href: "/future", label: "미래", icon: Sparkles },
+  { href: "/", label: () => t("홈", "Home"), icon: Home },
+  {
+    href: "/story",
+    label: () => t("이야기", "Story"),
+    icon: MessageCircleHeart,
+  },
+  {
+    href: "/calendar",
+    label: () => t("캘린더", "Calendar"),
+    icon: CalendarDays,
+  },
+  { href: "/memories", label: () => t("추억", "Memories"), icon: Images },
+  { href: "/living", label: () => t("생활", "Living"), icon: Wallet },
+  { href: "/future", label: () => t("미래", "Future"), icon: Sparkles },
 ];
 
 function Splash() {
   return (
     <div className="flex min-h-dvh items-center justify-center" role="status">
       <Heart className="h-10 w-10 animate-pulse fill-rosewood-400 text-rosewood-400" />
-      <span className="sr-only">불러오는 중</span>
+      <span className="sr-only">{t("불러오는 중", "Loading")}</span>
     </div>
   );
 }
@@ -59,7 +89,10 @@ function LoadFailed() {
   const handleStartOver = async () => {
     if (
       !window.confirm(
-        "저장된 기록을 모두 지우고 처음부터 시작할까요?\n지운 기록은 되돌릴 수 없어요."
+        t(
+          "저장된 기록을 모두 지우고 처음부터 시작할까요?\n지운 기록은 되돌릴 수 없어요.",
+          "Delete all saved records and start over?\nThis can't be undone."
+        )
       )
     ) {
       return;
@@ -67,27 +100,37 @@ function LoadFailed() {
     try {
       await startOver();
     } catch {
-      window.alert("기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.");
+      window.alert(
+        t(
+          "기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.",
+          "Your records couldn't be deleted. Please try again in a moment."
+        )
+      );
     }
   };
   return (
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-4 px-6 text-center">
       <AlertTriangle className="h-10 w-10 text-amber-600" />
       <h1 className="text-lg font-bold text-warmgray-900">
-        저장된 기록을 불러오지 못했어요
+        {t(
+          "저장된 기록을 불러오지 못했어요",
+          "Your records couldn't be opened"
+        )}
       </h1>
       <p className="text-sm leading-relaxed text-warmgray-600">
-        기록은 지우지 않고 그대로 두었어요. 다시 시도하거나 앱을 완전히 닫았다가
-        열어 주세요.
+        {t(
+          "기록은 지우지 않고 그대로 두었어요. 다시 시도하거나 앱을 완전히 닫았다가 열어 주세요.",
+          "Nothing was deleted. Try again, or close the app completely and open it again."
+        )}
       </p>
       <button onClick={retryLoad} className="btn-primary">
-        다시 시도
+        {t("다시 시도", "Try again")}
       </button>
       <button
         onClick={handleStartOver}
         className="text-xs text-warmgray-500 underline"
       >
-        기록을 지우고 처음부터 시작
+        {t("기록을 지우고 처음부터 시작", "Delete the records and start over")}
       </button>
     </div>
   );
@@ -166,12 +209,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {state.couple.coupleName}
             </p>
             <div className="mt-2 flex items-center justify-between text-[11px] text-warmgray-500">
-              <span>이 기기에만 저장</span>
+              <span>{t("이 기기에만 저장", "Saved on this device only")}</span>
               <button
                 onClick={() => setCoupleInfoOpen(true)}
                 className="font-semibold text-rosewood-600 hover:underline"
               >
-                공간 정보
+                {t("공간 정보", "Our space")}
               </button>
             </div>
           </div>
@@ -197,7 +240,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <Icon className="h-4.5 w-4.5 shrink-0" />
-                <span>{item.label}</span>
+                <span>{item.label()}</span>
               </Link>
             );
           })}
@@ -208,7 +251,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             onClick={switchActiveUser}
             className="w-full flex items-center justify-between rounded-2xl border border-cream-300 bg-cream-50 px-3.5 py-2.5 text-left transition hover:bg-cream-100"
-            title="상대방 시점으로 전환하여 양방향 기능을 바로 테스트해 보세요"
+            title={t(
+              "상대방 시점으로 전환하여 양방향 기능을 바로 테스트해 보세요",
+              "Use the app as your partner"
+            )}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <span
@@ -219,10 +265,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-warmgray-900 truncate">
-                  현재: {currentUser.nickname}
+                  {t("현재", "Now")}: {currentUser.nickname}
                 </p>
                 <p className="text-[11px] text-warmgray-500 truncate">
-                  {partnerUser.nickname} 시점으로 전환
+                  {t(
+                    `${partnerUser.nickname} 시점으로 전환`,
+                    `Switch to ${partnerUser.nickname}`
+                  )}
                 </p>
               </div>
             </div>
@@ -256,10 +305,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Desktop Greeting */}
             <div className="hidden lg:flex items-center gap-3">
               <span className="text-sm font-medium text-warmgray-600">
-                안녕하세요,{" "}
-                <strong className="text-warmgray-900">{currentUser.nickname}</strong>님 ·{" "}
+                {t("안녕하세요,", "Hello,")}{" "}
+                <strong className="text-warmgray-900">
+                  {currentUser.nickname}
+                </strong>
+                {t("님", "")} ·{" "}
                 <span className="text-rosewood-600 font-semibold">
-                  {partnerUser.nickname}님과 함께한 {daysTogether}일째
+                  {t(
+                    `${partnerUser.nickname}님과 함께한 ${daysTogether}일째`,
+                    `Day ${daysTogether} with ${partnerUser.nickname}`
+                  )}
                 </span>
               </span>
             </div>
@@ -269,7 +324,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 onClick={switchActiveUser}
                 className="lg:hidden inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-2.5 py-1.5 text-xs font-medium text-warmgray-700"
-                title="파트너 시점 전환"
+                title={t("파트너 시점 전환", "Switch person")}
               >
                 <span>{currentUser.avatarEmoji}</span>
                 <Repeat2 className="h-3.5 w-3.5 text-rosewood-500" />
@@ -280,13 +335,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-3 py-1.5 text-xs font-medium text-warmgray-700 transition hover:bg-cream-100"
               >
                 <Heart className="h-3.5 w-3.5 text-rosewood-500" />
-                <span>공간 정보</span>
+                <span>{t("공간 정보", "Our space")}</span>
               </button>
 
               <Link
                 href="/places"
                 className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-xl border border-cream-200 bg-white text-warmgray-600"
-                aria-label="함께 가고 싶은 곳"
+                aria-label={t("함께 가고 싶은 곳", "Places to go together")}
               >
                 <MapPin className="h-4 w-4" />
               </Link>
@@ -294,7 +349,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/settings"
                 className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-xl border border-cream-200 bg-white text-warmgray-600"
-                aria-label="설정"
+                aria-label={t("설정", "Settings")}
               >
                 <Settings className="h-4 w-4" />
               </Link>
@@ -302,7 +357,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 onClick={() => setNotiOpen((v) => !v)}
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-cream-200 bg-white text-warmgray-700 transition hover:bg-cream-100"
-                aria-label="알림"
+                aria-label={t("알림", "Notifications")}
               >
                 <Bell className="h-4 w-4" />
                 {unreadNotificationsCount > 0 && (
@@ -322,11 +377,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <p>
-              방금 바꾼 내용을 저장하지 못했어요. 앱을 닫으면 사라질 수 있으니{" "}
+              {t(
+                "방금 바꾼 내용을 저장하지 못했어요. 앱을 닫으면 사라질 수 있으니",
+                "Your last change couldn't be saved and may be lost when you close the app."
+              )}{" "}
               <Link href="/settings" className="font-semibold underline">
-                설정에서 백업
+                {t("설정에서 백업", "Save a backup in Settings")}
               </Link>
-              을 내려받고 휴대폰 저장 공간을 확인해 주세요.
+              {t(
+                "을 내려받고 휴대폰 저장 공간을 확인해 주세요.",
+                " and check the free space on your phone."
+              )}
             </p>
           </div>
         )}
@@ -358,8 +419,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   active ? "text-rosewood-600 bg-rosewood-50/80" : "text-warmgray-500"
                 )}
               >
-                <Icon className={cn("h-4.5 w-4.5 mb-0.5", active && "stroke-[2.3]")} />
-                <span>{item.label}</span>
+                <Icon
+                  className={cn("h-4.5 w-4.5 mb-0.5", active && "stroke-[2.3]")}
+                />
+                <span>{item.label()}</span>
               </Link>
             );
           })}
@@ -373,10 +436,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center justify-between border-b border-cream-200 px-5 py-4">
               <div>
                 <h2 className="text-base font-bold text-warmgray-900">
-                  알림 센터
+                  {t("알림 센터", "Notifications")}
                 </h2>
                 <p className="text-xs text-warmgray-500">
-                  {currentUser.nickname}님에게 도착한 소식
+                  {t(
+                    `${currentUser.nickname}님에게 도착한 소식`,
+                    `News for ${currentUser.nickname}`
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -385,11 +451,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="inline-flex items-center gap-1 rounded-xl bg-cream-100 px-2.5 py-1.5 text-xs font-medium text-warmgray-700 hover:bg-cream-200"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
-                  모두 읽음
+                  {t("모두 읽음", "Mark all read")}
                 </button>
                 <button
                   onClick={() => setNotiOpen(false)}
-                  aria-label="닫기"
+                  aria-label={t("닫기", "Close")}
                   className="rounded-xl p-1.5 text-warmgray-500 hover:bg-cream-100"
                 >
                   <X className="h-4.5 w-4.5" />
@@ -400,35 +466,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
               {myNotifications.length === 0 ? (
                 <div className="py-16 text-center text-sm text-warmgray-400">
-                  새로운 알림이 없습니다.
+                  {t("새로운 알림이 없습니다.", "Nothing new.")}
                 </div>
               ) : (
-                myNotifications.map((noti) => (
-                  <Link
-                    key={noti.id}
-                    href={noti.targetUrl}
-                    onClick={() => {
-                      markNotificationRead(noti.id);
-                      setNotiOpen(false);
-                    }}
-                    className={cn(
-                      "block rounded-2xl border p-3.5 transition",
-                      noti.isRead
-                        ? "border-cream-200 bg-cream-50/50"
-                        : "border-rosewood-200 bg-rosewood-50/60"
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold text-warmgray-900">
-                        {noti.title}
-                      </p>
-                      {!noti.isRead && (
-                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-rosewood-500" />
+                myNotifications.map((noti) => {
+                  const { title, body } = describeNotification(
+                    noti,
+                    partnerUser.nickname
+                  );
+                  return (
+                    <Link
+                      key={noti.id}
+                      href={noti.targetUrl}
+                      onClick={() => {
+                        markNotificationRead(noti.id);
+                        setNotiOpen(false);
+                      }}
+                      className={cn(
+                        "block rounded-2xl border p-3.5 transition",
+                        noti.isRead
+                          ? "border-cream-200 bg-cream-50/50"
+                          : "border-rosewood-200 bg-rosewood-50/60"
                       )}
-                    </div>
-                    <p className="mt-1 text-xs text-warmgray-600">{noti.body}</p>
-                  </Link>
-                ))
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-warmgray-900">
+                          {title}
+                        </p>
+                        {!noti.isRead && (
+                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-rosewood-500" />
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs text-warmgray-600">{body}</p>
+                    </Link>
+                  );
+                })
               )}
             </div>
           </div>

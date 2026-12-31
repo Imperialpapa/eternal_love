@@ -18,6 +18,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { EmptyHint } from "@/components/ui/EmptyHint";
+import { t } from "@/lib/language";
+import { describeQuestion } from "@/lib/questions";
 import { useAppStore } from "@/lib/store";
 import {
   MOOD_META,
@@ -25,7 +27,7 @@ import {
   computeAutoAnniversaries,
   computeSettlement,
   formatKRW,
-  formatKoreanDate,
+  formatLongDate,
   formatShortDate,
   getDaysTogether,
   getTodayStr,
@@ -145,17 +147,20 @@ export default function HomePage() {
         <div className="relative flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-xs font-semibold tracking-wider text-rosewood-500 uppercase">
-              {formatKoreanDate(today)} · Together, Every Day.
+              {formatLongDate(today)} · Together, Every Day.
             </p>
             <h1 className="mt-1.5 font-serif text-2xl sm:text-3xl font-bold text-warmgray-900">
               {state.couple.coupleName}
             </h1>
             <p className="mt-2 text-sm text-warmgray-600">
-              두 사람이 함께 걸어온 지{" "}
+              {t("두 사람이 함께 걸어온 지 ", "")}
               <span className="font-bold text-rosewood-600">
-                {daysTogether}일
+                {t(`${daysTogether}일`, `Day ${daysTogether}`)}
               </span>
-              째 · 오늘도 다정한 하루를 기록해 보세요.
+              {t(
+                "째 · 오늘도 다정한 하루를 기록해 보세요.",
+                " of your journey together · Write down a little of today."
+              )}
             </p>
           </div>
 
@@ -171,7 +176,9 @@ export default function HomePage() {
                     : `D-${nextMilestone.dDay}`}
                 </div>
                 <div>
-                  <p className="text-xs text-warmgray-500">다가오는 기념일</p>
+                  <p className="text-xs text-warmgray-500">
+                    {t("다가오는 기념일", "Next milestone")}
+                  </p>
                   <p className="text-sm font-bold text-warmgray-900">
                     {nextMilestone.title}
                   </p>
@@ -189,10 +196,11 @@ export default function HomePage() {
           >
             <div className="flex items-center gap-2 text-xs text-warmgray-500">
               <CalendarDays className="h-3.5 w-3.5 text-rosewood-500" />
-              다가오는 일정
+              {t("다가오는 일정", "Upcoming events")}
             </div>
             <p className="mt-1 text-lg font-bold text-warmgray-900">
-              {upcomingEvents.length}건
+              {upcomingEvents.length}
+              {t("건", "")}
             </p>
           </Link>
 
@@ -202,10 +210,15 @@ export default function HomePage() {
           >
             <div className="flex items-center gap-2 text-xs text-warmgray-500">
               <MapPin className="h-3.5 w-3.5 text-sage-600" />
-              제안된 장소
+              {t("제안된 장소", "Suggested places")}
             </div>
             <p className="mt-1 text-lg font-bold text-warmgray-900">
-              {pendingPlacesCount > 0 ? `${pendingPlacesCount}곳 확인 대기` : `${state.places.length}곳`}
+              {pendingPlacesCount > 0
+                ? t(
+                    `${pendingPlacesCount}곳 확인 대기`,
+                    `${pendingPlacesCount} to review`
+                  )
+                : t(`${state.places.length}곳`, `${state.places.length}`)}
             </p>
           </Link>
 
@@ -215,12 +228,12 @@ export default function HomePage() {
           >
             <div className="flex items-center gap-2 text-xs text-warmgray-500">
               <Wallet className="h-3.5 w-3.5 text-amber-600" />
-              미정산 지출
+              {t("미정산 지출", "To settle")}
             </div>
             <p className="mt-1 text-lg font-bold text-warmgray-900">
               {settlement.transferAmount > 0
                 ? formatKRW(settlement.transferAmount)
-                : "정산 완료"}
+                : t("정산 완료", "All settled")}
             </p>
           </Link>
 
@@ -230,10 +243,11 @@ export default function HomePage() {
           >
             <div className="flex items-center gap-2 text-xs text-warmgray-500">
               <Images className="h-3.5 w-3.5 text-rosewood-500" />
-              쌓인 추억
+              {t("쌓인 추억", "Memories saved")}
             </div>
             <p className="mt-1 text-lg font-bold text-warmgray-900">
-              {visibleMemories.length}개
+              {visibleMemories.length}
+              {t("개", "")}
             </p>
           </Link>
         </div>
@@ -248,14 +262,15 @@ export default function HomePage() {
               <div className="flex items-center gap-2">
                 <Heart className="h-5 w-5 text-rosewood-500" />
                 <h2 className="text-base font-bold text-warmgray-900">
-                  오늘의 기분 & 한마디
+                  {t("오늘의 기분 & 한마디", "Today's mood & note")}
                 </h2>
               </div>
               <Link
                 href="/story?tab=mood"
-                className="text-xs font-semibold text-rosewood-600 hover:underline flex items-center gap-1"
+                className="flex shrink-0 items-center gap-1 text-xs font-semibold text-rosewood-600 hover:underline"
               >
-                기록 보기 <ArrowRight className="h-3.5 w-3.5" />
+                {t("기록 보기", "History")}{" "}
+                <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
 
@@ -271,12 +286,18 @@ export default function HomePage() {
                   </span>
                   <div>
                     <p className="text-xs font-bold text-warmgray-900">
-                      {partnerUser.nickname}님의 오늘
+                      {t(
+                        `${partnerUser.nickname}님의 오늘`,
+                        `${partnerUser.nickname}'s day`
+                      )}
                     </p>
                     <p className="text-[11px] text-warmgray-500">
                       {partnerTodayMood
-                        ? MOOD_META[partnerTodayMood.mood].label
-                        : "아직 오늘의 기분을 남기지 않았어요"}
+                        ? MOOD_META[partnerTodayMood.mood].label()
+                        : t(
+                            "아직 오늘의 기분을 남기지 않았어요",
+                            "No mood shared yet today"
+                          )}
                     </p>
                   </div>
                 </div>
@@ -289,7 +310,7 @@ export default function HomePage() {
                     )}
                   >
                     {MOOD_META[partnerTodayMood.mood].emoji}{" "}
-                    {MOOD_META[partnerTodayMood.mood].label}
+                    {MOOD_META[partnerTodayMood.mood].label()}
                   </span>
                 )}
               </div>
@@ -303,7 +324,10 @@ export default function HomePage() {
             {/* My Mood Picker */}
             <form onSubmit={handleSaveMood} className="mt-4 space-y-3">
               <p className="text-xs font-semibold text-warmgray-600">
-                {currentUser.nickname}님의 지금 기분은 어떤가요?
+                {t(
+                  `${currentUser.nickname}님의 지금 기분은 어떤가요?`,
+                  `How are you feeling, ${currentUser.nickname}?`
+                )}
               </p>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                 {MOOD_LIST.map((m) => {
@@ -322,7 +346,7 @@ export default function HomePage() {
                       )}
                     >
                       <span className="text-lg">{meta.emoji}</span>
-                      <span className="mt-0.5 text-[11px]">{meta.label}</span>
+                      <span className="mt-0.5 text-[11px]">{meta.label()}</span>
                     </button>
                   );
                 })}
@@ -332,18 +356,21 @@ export default function HomePage() {
                   type="text"
                   value={moodNote}
                   onChange={(e) => setMoodNote(e.target.value)}
-                  placeholder={`${partnerUser.nickname}님에게 전할 짧은 한마디...`}
+                  placeholder={t("짧은 한마디", "A short note")}
                   className="input-field"
                 />
                 <button type="submit" className="btn-primary shrink-0">
                   <Send className="h-4 w-4" />
-                  남기기
+                  {t("남기기", "Share")}
                 </button>
               </div>
               {moodSaved && (
                 <p className="flex items-center gap-1.5 text-xs font-medium text-sage-600">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  오늘의 기분과 한마디가 공유되었습니다.
+                  {t(
+                    "오늘의 기분과 한마디가 공유되었습니다.",
+                    "Your mood and note are shared."
+                  )}
                 </p>
               )}
             </form>
@@ -353,11 +380,11 @@ export default function HomePage() {
         {/* Today's Question Card */}
         <section className="card-surface p-6 lg:col-span-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <MessageCircleHeart className="h-5 w-5 text-rosewood-500" />
                 <h2 className="text-base font-bold text-warmgray-900">
-                  오늘의 질문 #{todayQuestion?.order}
+                  {t("오늘의 질문", "Today's question")} #{todayQuestion?.order}
                 </h2>
               </div>
               <span
@@ -370,11 +397,13 @@ export default function HomePage() {
               >
                 {bothAnswered ? (
                   <>
-                    <Unlock className="h-3 w-3" /> 서로의 답변 공개됨
+                    <Unlock className="h-3 w-3" />{" "}
+                    {t("서로의 답변 공개됨", "Both answers open")}
                   </>
                 ) : (
                   <>
-                    <Lock className="h-3 w-3" /> 둘 다 답변 시 공개
+                    <Lock className="h-3 w-3" />{" "}
+                    {t("둘 다 답변 시 공개", "Opens when both answer")}
                   </>
                 )}
               </span>
@@ -383,10 +412,10 @@ export default function HomePage() {
             {todayQuestion && (
               <div className="mt-4 rounded-2xl bg-gradient-to-br from-cream-100/90 to-rosewood-50/40 p-5 border border-cream-200">
                 <p className="text-[11px] font-semibold text-rosewood-500">
-                  {todayQuestion.category}
+                  {describeQuestion(todayQuestion).category}
                 </p>
                 <p className="mt-1.5 font-serif text-lg font-semibold leading-snug text-warmgray-900">
-                  “{todayQuestion.prompt}”
+                  “{describeQuestion(todayQuestion).prompt}”
                 </p>
               </div>
             )}
@@ -396,7 +425,11 @@ export default function HomePage() {
                 <div className="space-y-2.5">
                   <div className="rounded-2xl border border-cream-200 bg-white p-3.5">
                     <p className="text-xs font-bold text-warmgray-700">
-                      {currentUser.avatarEmoji} {currentUser.nickname}의 답변
+                      {currentUser.avatarEmoji}{" "}
+                      {t(
+                        `${currentUser.nickname}의 답변`,
+                        `${currentUser.nickname}'s answer`
+                      )}
                     </p>
                     <p className="mt-1 text-sm text-warmgray-800">
                       {myAnswer?.content}
@@ -404,7 +437,11 @@ export default function HomePage() {
                   </div>
                   <div className="rounded-2xl border border-rosewood-100 bg-rosewood-50/50 p-3.5">
                     <p className="text-xs font-bold text-rosewood-700">
-                      {partnerUser.avatarEmoji} {partnerUser.nickname}의 답변
+                      {partnerUser.avatarEmoji}{" "}
+                      {t(
+                        `${partnerUser.nickname}의 답변`,
+                        `${partnerUser.nickname}'s answer`
+                      )}
                     </p>
                     <p className="mt-1 text-sm text-warmgray-800">
                       {partnerAnswer?.content}
@@ -414,26 +451,34 @@ export default function HomePage() {
               ) : myAnswer ? (
                 <div className="rounded-2xl border border-cream-200 bg-cream-50 p-4 text-sm text-warmgray-600">
                   <p className="font-semibold text-warmgray-900">
-                    내 답변을 제출했어요!
+                    {t("내 답변을 제출했어요!", "Your answer is in!")}
                   </p>
                   <p className="mt-1 text-xs">
-                    {partnerUser.nickname}님이 답변을 완료하면 서로의 이야기가
-                    자동으로 열립니다.
+                    {t(
+                      `${partnerUser.nickname}님이 답변을 완료하면 서로의 이야기가 자동으로 열립니다.`,
+                      `You'll see each other's answers as soon as ${partnerUser.nickname} answers.`
+                    )}
                   </p>
                 </div>
               ) : (
                 <form onSubmit={handleSubmitQuickAnswer} className="space-y-2.5">
                   {partnerAnswer && (
                     <p className="text-xs font-medium text-rosewood-600">
-                      ✨ {partnerUser.nickname}님이 이미 답변을 작성했어요! 지금
-                      답변하면 바로 확인할 수 있어요.
+                      ✨{" "}
+                      {t(
+                        `${partnerUser.nickname}님이 이미 답변을 작성했어요! 지금 답변하면 바로 확인할 수 있어요.`,
+                        `${partnerUser.nickname} has already answered! Answer now to see it.`
+                      )}
                     </p>
                   )}
                   <textarea
                     rows={3}
                     value={quickAnswer}
                     onChange={(e) => setQuickAnswer(e.target.value)}
-                    placeholder="솔직한 오늘의 마음을 적어보세요..."
+                    placeholder={t(
+                      "솔직한 오늘의 마음을 적어보세요...",
+                      "Write what's on your mind..."
+                    )}
                     className="input-field resize-none"
                   />
                   <div className="flex items-center justify-between">
@@ -441,10 +486,10 @@ export default function HomePage() {
                       href="/story"
                       className="text-xs text-warmgray-500 hover:text-rosewood-600"
                     >
-                      지난 질문 아카이브 보기
+                      {t("지난 질문 아카이브 보기", "Past questions")}
                     </Link>
                     <button type="submit" className="btn-primary">
-                      답변 제출하고 공개하기
+                      {t("답변 제출하고 공개하기", "Submit answer")}
                     </button>
                   </div>
                 </form>
@@ -462,21 +507,22 @@ export default function HomePage() {
             <div className="flex items-center gap-2">
               <CalendarDays className="h-5 w-5 text-rosewood-500" />
               <h2 className="text-base font-bold text-warmgray-900">
-                다가오는 일정
+                {t("다가오는 일정", "Upcoming events")}
               </h2>
             </div>
             <Link
               href="/calendar"
-              className="text-xs font-semibold text-rosewood-600 hover:underline flex items-center gap-1"
+              className="flex shrink-0 items-center gap-1 text-xs font-semibold text-rosewood-600 hover:underline"
             >
-              캘린더 열기 <ArrowRight className="h-3.5 w-3.5" />
+              {t("캘린더 열기", "Open calendar")}{" "}
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           <div className="mt-4 space-y-2.5">
             {upcomingEvents.length === 0 ? (
               <p className="py-8 text-center text-sm text-warmgray-400">
-                예정된 일정이 없습니다.
+                {t("예정된 일정이 없습니다.", "Nothing planned yet.")}
               </p>
             ) : (
               upcomingEvents.map(({ event: ev, date }) => (
@@ -505,7 +551,9 @@ export default function HomePage() {
                             : "bg-sage-100 text-sage-600"
                         )}
                       >
-                        {ev.scope === "shared" ? "공동" : "개인"}
+                        {ev.scope === "shared"
+                          ? t("공동", "Shared")
+                          : t("개인", "Personal")}
                       </span>
                     </div>
                     <p className="mt-0.5 text-sm font-bold text-warmgray-900 truncate">
@@ -525,18 +573,22 @@ export default function HomePage() {
 
         {/* Recent Memories + Time Travel */}
         <section className="card-surface p-6 lg:col-span-7">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Images className="h-5 w-5 text-rosewood-500" />
+              <Images className="h-5 w-5 shrink-0 text-rosewood-500" />
               <h2 className="text-base font-bold text-warmgray-900">
-                최근 추억 & 우리의 시간 여행
+                {t(
+                  "최근 추억 & 우리의 시간 여행",
+                  "Recent memories & time travel"
+                )}
               </h2>
             </div>
             <Link
               href="/memories"
-              className="text-xs font-semibold text-rosewood-600 hover:underline flex items-center gap-1"
+              className="flex shrink-0 items-center gap-1 text-xs font-semibold text-rosewood-600 hover:underline"
             >
-              추억 앨범 <ArrowRight className="h-3.5 w-3.5" />
+              {t("추억 앨범", "Memories")}{" "}
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
@@ -556,7 +608,10 @@ export default function HomePage() {
               <div className="min-w-0 flex-1">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
                   <Sparkles className="h-3.5 w-3.5" />
-                  우리의 시간 여행 · 과거의 오늘
+                  {t(
+                    "우리의 시간 여행 · 과거의 오늘",
+                    "Time travel · On this day"
+                  )}
                 </span>
                 <p className="mt-1 text-sm font-bold text-warmgray-900">
                   {timeTravelMemory.title}
@@ -575,7 +630,12 @@ export default function HomePage() {
           {/* Recent Memory Grid */}
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
             {visibleMemories.length === 0 && (
-              <EmptyHint>아직 기록한 추억이 없어요. 첫 추억을 남겨 보세요.</EmptyHint>
+              <EmptyHint>
+                {t(
+                  "아직 기록한 추억이 없어요. 첫 추억을 남겨 보세요.",
+                  "No memories yet. Save your first one."
+                )}
+              </EmptyHint>
             )}
             {visibleMemories.slice(0, 2).map((mem) => (
               <Link
@@ -597,7 +657,7 @@ export default function HomePage() {
                     <span>{mem.date}</span>
                     <span>
                       {MOOD_META[mem.emotion].emoji}{" "}
-                      {MOOD_META[mem.emotion].label}
+                      {MOOD_META[mem.emotion].label()}
                     </span>
                   </div>
                   <p className="mt-1 text-sm font-bold text-warmgray-900 truncate">

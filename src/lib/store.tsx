@@ -35,10 +35,16 @@ import {
   parseAppState,
   type CoupleSetup,
 } from "@/lib/initial-state";
+import {
+  applyLanguage,
+  getPreferredLanguage,
+  rememberLanguage,
+  type Language,
+} from "@/lib/language";
 import { withTodayQuestion } from "@/lib/questions";
 import { createInitialSeedState } from "@/lib/seed-data";
 import { clearState, hasNewerState, loadState, saveState } from "@/lib/storage";
-import { getTodayStr } from "@/lib/utils";
+import { formatKRW, getTodayStr } from "@/lib/utils";
 
 /**
  * loading: 저장된 기록을 읽는 중 / onboarding: 저장된 기록이 없음
@@ -51,6 +57,8 @@ interface AppContextValue {
   /** 기록을 통째로 새로 읽을 때마다 커진다. 열려 있던 양식을 새로 그릴 때 쓴다. */
   revision: number;
   saveFailed: boolean;
+  language: Language;
+  changeLanguage: (language: Language) => void;
   state: AppState;
   currentUser: UserProfile;
   partnerUser: UserProfile;
@@ -131,6 +139,7 @@ function makeId(prefix: string): string {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<AppPhase>("loading");
+  const [language, setLanguage] = useState<Language>("ko");
   const [state, setState] = useState<AppState>(() =>
     createEmptyState({ myName: "", partnerName: "", startedAt: getTodayStr() })
   );
@@ -139,6 +148,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [today, setToday] = useState(getTodayStr);
   // 저장소에 있는 것과 같은 상태. 방금 읽은 기록을 다시 저장하지 않으려고 기억한다.
   const storedState = useRef<AppState | null>(null);
+
+  const showLanguage = useCallback((next: Language) => {
+    applyLanguage(next);
+    setLanguage(next);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -159,8 +173,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    showLanguage(getPreferredLanguage());
     void load();
-  }, [load]);
+  }, [showLanguage, load]);
 
   useEffect(() => {
     if (phase !== "ready" || state === storedState.current) return;
@@ -222,7 +237,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pushPartnerNotification = (
     prev: AppState,
     type: AppNotification["type"],
-    title: string,
     body: string,
     targetUrl: string
   ): AppNotification[] => {
@@ -231,7 +245,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: makeId("noti"),
       recipientId: partner.id,
       type,
-      title,
       body,
       targetUrl,
       isRead: false,
@@ -244,12 +257,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     phase,
     revision,
     saveFailed,
+    language,
     state,
     currentUser,
     partnerUser,
     unreadNotificationsCount: state.notifications.filter(
       (n) => n.recipientId === currentUser.id && !n.isRead
     ).length,
+
+    changeLanguage: (next) => {
+      rememberLanguage(next);
+      showLanguage(next);
+    },
 
     switchActiveUser: () => {
       setState((prev) => ({
@@ -316,7 +335,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const trimmed = content.trim();
       if (!trimmed) return;
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const existingIdx = prev.answers.findIndex(
           (a) => a.questionId === questionId && a.userId === prev.currentUserId
         );
@@ -342,8 +360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           notifications: pushPartnerNotification(
             prev,
             "question",
-            `${me.nickname}님이 오늘의 질문에 답변했어요`,
-            "서로의 진심을 확인해 보세요.",
+            "",
             "/story"
           ),
         };
@@ -353,7 +370,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTodayMood: (mood, shortMessage, visibility = "shared") => {
       const today = getTodayStr();
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const existingIdx = prev.moods.findIndex(
           (m) => m.userId === prev.currentUserId && m.date === today
         );
@@ -379,8 +395,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? pushPartnerNotification(
                   prev,
                   "mood",
-                  `${me.nickname}님이 오늘의 기분을 남겼어요`,
-                  shortMessage.trim() || "오늘의 기분 상태를 확인해 보세요.",
+                  shortMessage.trim(),
                   "/story"
                 )
               : prev.notifications,
@@ -392,7 +407,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const trimmed = content.trim();
       if (!trimmed) return;
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const note: GratitudeNote = {
           id: makeId("grat"),
           authorId: prev.currentUserId,
@@ -406,8 +420,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           gratitudes: [note, ...prev.gratitudes],
           notifications: pushPartnerNotification(
             prev,
-            "mood",
-            `${me.nickname}님이 감사 일기를 작성했어요`,
+            "gratitude",
             trimmed.slice(0, 60),
             "/story"
           ),
@@ -442,12 +455,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const trimmed = content.trim();
       if (!trimmed && !attachmentUrl) return;
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const msg: ChatMessage = {
           id: makeId("msg"),
           senderId: prev.currentUserId,
           type,
-          content: trimmed || (attachmentUrl ? "사진을 보냈습니다." : ""),
+          content: trimmed,
           attachmentUrl,
           isRead: false,
           createdAt: new Date().toISOString(),
@@ -458,8 +470,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           notifications: pushPartnerNotification(
             prev,
             "message",
-            `${me.nickname}님의 새 메시지`,
-            msg.content.slice(0, 50),
+            trimmed.slice(0, 50),
             "/story?tab=chat"
           ),
         };
@@ -468,7 +479,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     addEvent: (event) => {
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const next: CalendarEvent = {
           ...event,
           id: makeId("ev"),
@@ -483,7 +493,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? pushPartnerNotification(
                   prev,
                   "event",
-                  `${me.nickname}님이 새 일정을 등록했어요`,
                   `${event.title} (${event.startDate})`,
                   "/calendar"
                 )
@@ -543,7 +552,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     addMemory: (memory) => {
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const next: MemoryItem = {
           ...memory,
           id: makeId("mem"),
@@ -558,7 +566,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? pushPartnerNotification(
                   prev,
                   "memory",
-                  `${me.nickname}님이 새 추억을 남겼어요`,
                   memory.title,
                   "/memories"
                 )
@@ -590,7 +597,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     addPlace: (place) => {
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         const next: PlaceItem = {
           ...place,
           id: makeId("plc"),
@@ -604,7 +610,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           notifications: pushPartnerNotification(
             prev,
             "place",
-            `${me.nickname}님이 가고 싶은 곳을 제안했어요`,
             place.name,
             "/places"
           ),
@@ -649,15 +654,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     addExpense: (expense) => {
       setState((prev) => {
-        const me = prev.users.find((u) => u.id === prev.currentUserId) ?? prev.users[0];
         return {
           ...prev,
           expenses: [{ ...expense, id: makeId("exp") }, ...prev.expenses],
           notifications: pushPartnerNotification(
             prev,
             "expense",
-            `${me.nickname}님이 공동 지출을 등록했어요`,
-            `${expense.title} · ${expense.amount.toLocaleString()}원`,
+            `${expense.title} · ${formatKRW(expense.amount)}`,
             "/living"
           ),
         };

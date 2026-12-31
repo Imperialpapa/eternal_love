@@ -21,10 +21,17 @@ import {
 import { EmptyHint } from "@/components/ui/EmptyHint";
 import { PhotoStrip } from "@/components/ui/PhotoStrip";
 import { confirmDelete, saveFile } from "@/lib/browser";
+import { plural, t } from "@/lib/language";
 import { readPhotos } from "@/lib/photo";
 import { useAppStore } from "@/lib/store";
 import { useTab } from "@/lib/use-tab";
-import { MOOD_META, cn, formatKRW, getTodayStr } from "@/lib/utils";
+import {
+  MOOD_META,
+  cn,
+  formatKRW,
+  formatMonth,
+  getTodayStr,
+} from "@/lib/utils";
 import type { CultureKind, MoodType, Visibility } from "@/types/domain";
 
 const ARCHIVE_TABS = ["timeline", "timetravel", "culture", "trips"] as const;
@@ -138,7 +145,7 @@ function MemoriesContent() {
       content: content.trim(),
       date,
       emotion,
-      locationName: locationName.trim() || "우리의 공간",
+      locationName: locationName.trim() || t("우리의 공간", "Our place"),
       tags: tagsInput
         .split(",")
         .map((s) => s.trim())
@@ -157,7 +164,10 @@ function MemoriesContent() {
 
   const handleExportYearBook = () => {
     const payload = {
-      album: `${state.couple.coupleName} — 우리의 1년 요약`,
+      album: t(
+        `${state.couple.coupleName} — 우리의 1년 요약`,
+        `${state.couple.coupleName} — Our year in review`
+      ),
       exportedAt: new Date().toISOString(),
       totalMemories: visibleMemories.length,
       memories: visibleMemories,
@@ -176,10 +186,13 @@ function MemoriesContent() {
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-rosewood-500">
-            Our Archive · 추억 앨범
+            {t("Our Archive · 추억 앨범", "Our Archive")}
           </p>
           <h1 className="mt-1 font-serif text-2xl font-bold text-warmgray-900">
-            날짜·장소·감정으로 다시 꺼내 보는 우리의 아카이브
+            {t(
+              "날짜·장소·감정으로 다시 꺼내 보는 우리의 아카이브",
+              "Look back by date, place and feeling"
+            )}
           </h1>
         </div>
         <div className="flex items-center gap-2">
@@ -188,14 +201,14 @@ function MemoriesContent() {
             className="btn-secondary text-xs py-2"
           >
             <Download className="h-3.5 w-3.5" />
-            앨범 내보내기
+            {t("앨범 내보내기", "Export album")}
           </button>
           <button
             onClick={() => setShowAddMemory(true)}
             className="btn-primary text-xs py-2"
           >
             <Plus className="h-4 w-4" />
-            새 추억 기록
+            {t("새 추억 기록", "New memory")}
           </button>
         </div>
       </div>
@@ -203,10 +216,22 @@ function MemoriesContent() {
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { id: "timeline", label: "사진 타임라인", icon: Images },
-          { id: "timetravel", label: "시간 여행 · 월별 요약", icon: Clock },
-          { id: "culture", label: "영화 · 책 아카이브", icon: Film },
-          { id: "trips", label: "여행 기록 DB", icon: Plane },
+          {
+            id: "timeline",
+            label: t("사진 타임라인", "Photo timeline"),
+            icon: Images,
+          },
+          {
+            id: "timetravel",
+            label: t("시간 여행 · 월별 요약", "Time travel · By month"),
+            icon: Clock,
+          },
+          {
+            id: "culture",
+            label: t("영화 · 책 아카이브", "Movies · Books"),
+            icon: Film,
+          },
+          { id: "trips", label: t("여행 기록 DB", "Trips"), icon: Plane },
         ].map((item) => {
           const Icon = item.icon;
           return (
@@ -237,7 +262,10 @@ function MemoriesContent() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="추억 제목, 장소, 태그로 검색..."
+                placeholder={t(
+                  "제목, 장소, 태그로 검색",
+                  "Title, place or tag"
+                )}
                 className="input-field pl-10"
               />
             </div>
@@ -251,7 +279,7 @@ function MemoriesContent() {
                     : "bg-cream-100 text-warmgray-600"
                 )}
               >
-                전체 감정
+                {t("전체 감정", "All feelings")}
               </button>
               {(Object.keys(MOOD_META) as MoodType[]).map((m) => (
                 <button
@@ -274,8 +302,11 @@ function MemoriesContent() {
             {filteredMemories.length === 0 && (
               <EmptyHint>
                 {visibleMemories.length === 0
-                  ? "아직 기록한 추억이 없어요. 첫 추억을 남겨 보세요."
-                  : "조건에 맞는 추억이 없어요."}
+                  ? t(
+                      "아직 기록한 추억이 없어요. 첫 추억을 남겨 보세요.",
+                      "No memories yet. Save your first one."
+                    )
+                  : t("조건에 맞는 추억이 없어요.", "No memories match.")}
               </EmptyHint>
             )}
             {filteredMemories.map((mem) => {
@@ -301,7 +332,7 @@ function MemoriesContent() {
                         <div className="flex items-center gap-1.5">
                           <span>
                             {MOOD_META[mem.emotion].emoji}{" "}
-                            {MOOD_META[mem.emotion].label}
+                            {MOOD_META[mem.emotion].label()}
                           </span>
                           {mem.visibility === "private" && (
                             <Lock className="h-3 w-3 text-warmgray-400" />
@@ -331,7 +362,10 @@ function MemoriesContent() {
                               confirmDelete(mem.title) && deleteMemory(mem.id)
                             }
                             className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
-                            aria-label={`${mem.title} 삭제`}
+                            aria-label={t(
+                              `${mem.title} 삭제`,
+                              `Delete ${mem.title}`
+                            )}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -365,12 +399,15 @@ function MemoriesContent() {
           <section className="rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-rosewood-50/60 p-6 shadow-soft">
             <div className="flex items-center gap-2 text-amber-700 font-bold text-sm">
               <Sparkles className="h-4 w-4" />
-              작년 오늘의 추억 ({today.slice(5)})
+              {t("작년 오늘의 추억", "On this day last year")} ({today.slice(5)}
+              )
             </div>
             {lastYearTodayMemories.length === 0 ? (
               <p className="mt-3 text-sm text-warmgray-500">
-                작년 오늘 날짜에 기록된 추억이 아직 없어요. 오늘의 순간을 남기면
-                내년 오늘 다시 찾아옵니다!
+                {t(
+                  "작년 오늘 날짜에 기록된 추억이 아직 없어요. 오늘의 순간을 남기면 내년 오늘 다시 찾아옵니다!",
+                  "No memories from this day yet. Save a moment today and it will come back to you next year!"
+                )}
               </p>
             ) : (
               <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -408,18 +445,28 @@ function MemoriesContent() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-warmgray-900">
-                  월별 추억 자동 요약 & 우리의 1년
+                  {t(
+                    "월별 추억 자동 요약 & 우리의 1년",
+                    "Month by month & our year"
+                  )}
                 </h2>
                 <p className="text-xs text-warmgray-500">
-                  총 {visibleMemories.length}개의 추억이 월별로 정리되어
-                  있습니다.
+                  {t(
+                    `총 ${visibleMemories.length}개의 추억이 월별로 정리되어 있습니다.`,
+                    `${plural(
+                      visibleMemories.length,
+                      "memory",
+                      "memories"
+                    )}, sorted by month.`
+                  )}
                 </p>
               </div>
               <button
                 onClick={handleExportYearBook}
                 className="btn-secondary text-xs py-2"
               >
-                <Download className="h-3.5 w-3.5" /> 연간 앨범 JSON 저장
+                <Download className="h-3.5 w-3.5" />{" "}
+                {t("연간 앨범 JSON 저장", "Save yearbook (JSON)")}
               </button>
             </div>
 
@@ -431,10 +478,13 @@ function MemoriesContent() {
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="font-serif text-base font-bold text-warmgray-900">
-                      {ym.replace("-", "년 ")}월
+                      {formatMonth(ym)}
                     </h3>
                     <span className="pill-badge bg-rosewood-50 text-rosewood-600">
-                      추억 {list.length}편
+                      {t(
+                        `추억 ${list.length}편`,
+                        plural(list.length, "memory", "memories")
+                      )}
                     </span>
                   </div>
                   <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -466,8 +516,12 @@ function MemoriesContent() {
       {(tab === "culture" || tab === "trips") && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-3">
-            {!state.cultureLogs.some((c) => (c.kind === "trip") === (tab === "trips")) && (
-              <EmptyHint>아직 기록이 없어요.</EmptyHint>
+            {!state.cultureLogs.some(
+              (c) => (c.kind === "trip") === (tab === "trips")
+            ) && (
+              <EmptyHint>
+                {t("아직 기록이 없어요.", "Nothing here yet.")}
+              </EmptyHint>
             )}
             {state.cultureLogs
               .filter((c) =>
@@ -476,19 +530,19 @@ function MemoriesContent() {
               .map((item) => (
                 <div key={item.id} className="card-surface p-5">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="pill-badge bg-rosewood-50 text-rosewood-600">
                         {item.kind === "movie" ? (
                           <>
-                            <Film className="h-3 w-3" /> 영화
+                            <Film className="h-3 w-3" /> {t("영화", "Movie")}
                           </>
                         ) : item.kind === "book" ? (
                           <>
-                            <BookOpen className="h-3 w-3" /> 책
+                            <BookOpen className="h-3 w-3" /> {t("책", "Book")}
                           </>
                         ) : (
                           <>
-                            <Plane className="h-3 w-3" /> 여행
+                            <Plane className="h-3 w-3" /> {t("여행", "Trip")}
                           </>
                         )}
                       </span>
@@ -496,7 +550,7 @@ function MemoriesContent() {
                         {item.date}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2">
                       <span className="inline-flex items-center gap-0.5 text-amber-500 text-xs font-bold">
                         {Array.from({ length: item.rating }).map((_, i) => (
                           <Star
@@ -509,7 +563,10 @@ function MemoriesContent() {
                         onClick={() =>
                           confirmDelete(item.title) && deleteCultureLog(item.id)
                         }
-                        aria-label={`${item.title} 삭제`}
+                        aria-label={t(
+                          `${item.title} 삭제`,
+                          `Delete ${item.title}`
+                        )}
                         className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -520,9 +577,16 @@ function MemoriesContent() {
                     {item.title}
                   </h3>
                   <p className="text-xs text-warmgray-500">
-                    {item.kind === "trip" ? "방문 코스: " : "감독/저자: "}
+                    {item.kind === "trip"
+                      ? t("방문 코스: ", "Places: ")
+                      : t("감독/저자: ", "By: ")}
                     {item.creator}
-                    {item.budget ? ` · 총 경비 ${formatKRW(item.budget)}` : ""}
+                    {item.budget
+                      ? t(
+                          ` · 총 경비 ${formatKRW(item.budget)}`,
+                          ` · Total ${formatKRW(item.budget)}`
+                        )
+                      : ""}
                   </p>
                   <p className="mt-2.5 text-sm text-warmgray-700 leading-relaxed">
                     {item.review}
@@ -553,7 +617,9 @@ function MemoriesContent() {
             className="card-surface p-6 lg:col-span-5 space-y-4 h-fit"
           >
             <h2 className="text-base font-bold text-warmgray-900">
-              {tab === "trips" ? "새 여행 아카이브 추가" : "영화 · 책 감상 기록"}
+              {tab === "trips"
+                ? t("새 여행 아카이브 추가", "Add a trip")
+                : t("영화 · 책 감상 기록", "Add a movie or book")}
             </h2>
             {tab !== "trips" && (
               <div className="flex gap-2">
@@ -567,7 +633,7 @@ function MemoriesContent() {
                       : "bg-cream-100 text-warmgray-600"
                   )}
                 >
-                  🎬 함께 본 영화
+                  {t("🎬 함께 본 영화", "🎬 Movie we saw")}
                 </button>
                 <button
                   type="button"
@@ -579,14 +645,14 @@ function MemoriesContent() {
                       : "bg-cream-100 text-warmgray-600"
                   )}
                 >
-                  📚 함께 읽은 책
+                  {t("📚 함께 읽은 책", "📚 Book we read")}
                 </button>
               </div>
             )}
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                제목
+                {t("제목", "Title")}
               </label>
               <input
                 type="text"
@@ -595,8 +661,11 @@ function MemoriesContent() {
                 onChange={(e) => setCultureTitle(e.target.value)}
                 placeholder={
                   tab === "trips"
-                    ? "예: 부산 광안리 1박 2일"
-                    : "예: 라라랜드 / 작은 아씨들"
+                    ? t("예: 부산 광안리 1박 2일", "e.g. A weekend in Busan")
+                    : t(
+                        "예: 라라랜드 / 작은 아씨들",
+                        "e.g. La La Land"
+                      )
                 }
                 className="input-field mt-1"
               />
@@ -605,19 +674,25 @@ function MemoriesContent() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  {tab === "trips" ? "주요 방문지" : "감독 / 작가"}
+                  {tab === "trips"
+                    ? t("주요 방문지", "Main stops")
+                    : t("감독 / 작가", "Director / author")}
                 </label>
                 <input
                   type="text"
                   value={cultureCreator}
                   onChange={(e) => setCultureCreator(e.target.value)}
-                  placeholder={tab === "trips" ? "광안리 · 해운대" : "이름"}
+                  placeholder={
+                    tab === "trips"
+                      ? t("해운대", "Busan")
+                      : t("이름", "Name")
+                  }
                   className="input-field mt-1"
                 />
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  날짜
+                  {t("날짜", "Date")}
                 </label>
                 <input
                   type="date"
@@ -632,13 +707,13 @@ function MemoriesContent() {
             {tab === "trips" && (
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  총 여행 경비 (원)
+                  {t("총 여행 경비 (원)", "Total cost (₩)")}
                 </label>
                 <input
                   type="number"
                   value={tripBudget}
                   onChange={(e) => setTripBudget(e.target.value)}
-                  placeholder="예: 450000"
+                  placeholder={t("예: 450000", "e.g. 450000")}
                   className="input-field mt-1"
                 />
               </div>
@@ -646,7 +721,10 @@ function MemoriesContent() {
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                우리의 평점 ({cultureRating}점)
+                {t(
+                  `우리의 평점 (${cultureRating}점)`,
+                  `Our rating (${cultureRating}/5)`
+                )}
               </label>
               <div className="mt-1 flex gap-1.5">
                 {[1, 2, 3, 4, 5].map((star) => (
@@ -671,19 +749,22 @@ function MemoriesContent() {
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                감상 및 기록
+                {t("감상 및 기록", "Thoughts")}
               </label>
               <textarea
                 rows={3}
                 value={cultureReview}
                 onChange={(e) => setCultureReview(e.target.value)}
-                placeholder="가장 기억에 남았던 장면이나 순간을 적어보세요..."
+                placeholder={t(
+                  "가장 기억에 남았던 장면이나 순간을 적어보세요...",
+                  "The scene or moment you remember most..."
+                )}
                 className="input-field mt-1 resize-none"
               />
             </div>
 
             <button type="submit" className="btn-primary w-full">
-              아카이브에 저장
+              {t("아카이브에 저장", "Save")}
             </button>
           </form>
         </div>
@@ -691,14 +772,14 @@ function MemoriesContent() {
 
       {/* Add Memory Modal */}
       {showAddMemory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-warmgray-900/35 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-warmgray-900/35 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSaveMemory}
             className="w-full max-w-lg rounded-3xl border border-cream-200 bg-white p-6 shadow-float space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-warmgray-900">
-                새 추억 기록하기
+                {t("새 추억 기록하기", "Save a new memory")}
               </h2>
               <button
                 type="button"
@@ -711,7 +792,7 @@ function MemoriesContent() {
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                사진 첨부
+                {t("사진 첨부", "Photos")}
               </label>
               <input
                 ref={fileRef}
@@ -728,13 +809,21 @@ function MemoriesContent() {
               >
                 <ImagePlus className="h-5 w-5 text-rosewood-500" />
                 {readingPhotos
-                  ? "사진을 불러오는 중..."
-                  : `사진 선택하기 (${photos.length}장 선택됨)`}
+                  ? t("사진을 불러오는 중...", "Loading photos...")
+                  : t(
+                      `사진 선택하기 (${photos.length}장 선택됨)`,
+                      `Choose photos (${photos.length} selected)`
+                    )}
               </button>
               {failedPhotos > 0 && (
                 <p role="alert" className="mt-2 text-xs text-rosewood-700">
-                  사진 {failedPhotos}장은 열 수 없는 형식이라 넣지 못했어요. JPG나
-                  PNG 사진을 골라 주세요.
+                  {t(
+                    `사진 ${failedPhotos}장은 열 수 없는 형식이라 넣지 못했어요. JPG나 PNG 사진을 골라 주세요.`,
+                    `${plural(
+                      failedPhotos,
+                      "photo"
+                    )} couldn't be opened. Please choose JPG or PNG files.`
+                  )}
                 </p>
               )}
               {photos.length > 0 && (
@@ -743,7 +832,7 @@ function MemoriesContent() {
                     <img
                       key={i}
                       src={src}
-                      alt="업로드 미리보기"
+                      alt={t("업로드 미리보기", "Preview")}
                       className="h-16 w-24 rounded-xl object-cover shrink-0 border border-cream-200"
                     />
                   ))}
@@ -753,14 +842,17 @@ function MemoriesContent() {
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                추억 제목
+                {t("추억 제목", "Title")}
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="예: 벚꽃길 걸으며 마신 딸기 라떼"
+                placeholder={t(
+                  "예: 벚꽃길에서 딸기 라떼",
+                  "e.g. Under the cherry trees"
+                )}
                 className="input-field mt-1"
               />
             </div>
@@ -768,7 +860,7 @@ function MemoriesContent() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  날짜
+                  {t("날짜", "Date")}
                 </label>
                 <input
                   type="date"
@@ -780,13 +872,13 @@ function MemoriesContent() {
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  장소
+                  {t("장소", "Place")}
                 </label>
                 <input
                   type="text"
                   value={locationName}
                   onChange={(e) => setLocationName(e.target.value)}
-                  placeholder="예: 석촌호수"
+                  placeholder={t("예: 제주도", "e.g. Jeju")}
                   className="input-field mt-1"
                 />
               </div>
@@ -795,7 +887,7 @@ function MemoriesContent() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  당시의 감정
+                  {t("당시의 감정", "Feeling")}
                 </label>
                 <select
                   value={emotion}
@@ -804,48 +896,51 @@ function MemoriesContent() {
                 >
                   {(Object.keys(MOOD_META) as MoodType[]).map((m) => (
                     <option key={m} value={m}>
-                      {MOOD_META[m].emoji} {MOOD_META[m].label}
+                      {MOOD_META[m].emoji} {MOOD_META[m].label()}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  공개 범위
+                  {t("공개 범위", "Who can see it")}
                 </label>
                 <select
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as Visibility)}
                   className="input-field mt-1"
                 >
-                  <option value="shared">커플 공동 공개</option>
-                  <option value="private">나만 보기</option>
+                  <option value="shared">{t("커플 공유", "Both of us")}</option>
+                  <option value="private">{t("나만 보기", "Only me")}</option>
                 </select>
               </div>
             </div>
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                태그 (쉼표로 구분)
+                {t("태그 (쉼표로 구분)", "Tags (separated by commas)")}
               </label>
               <input
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
-                placeholder="데이트, 카페, 노을"
+                placeholder={t("데이트, 카페, 노을", "date, cafe, sunset")}
                 className="input-field mt-1"
               />
             </div>
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                이야기
+                {t("이야기", "Story")}
               </label>
               <textarea
                 rows={3}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder="이날의 분위기, 대화, 기억하고 싶은 마음을 남겨보세요..."
+                placeholder={t(
+                  "이날의 분위기, 대화, 기억하고 싶은 마음을 남겨보세요...",
+                  "The mood, what you talked about, what you want to remember..."
+                )}
                 className="input-field mt-1 resize-none"
               />
             </div>
@@ -856,14 +951,14 @@ function MemoriesContent() {
                 onClick={() => setShowAddMemory(false)}
                 className="btn-secondary"
               >
-                취소
+                {t("취소", "Cancel")}
               </button>
               <button
                 type="submit"
                 disabled={readingPhotos}
                 className="btn-primary"
               >
-                추억 저장
+                {t("추억 저장", "Save memory")}
               </button>
             </div>
           </form>

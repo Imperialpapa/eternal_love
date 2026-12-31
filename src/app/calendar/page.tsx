@@ -13,7 +13,6 @@ import {
   startOfWeek,
   subMonths,
 } from "date-fns";
-import { ko } from "date-fns/locale";
 import {
   Bell,
   Calendar as CalendarIcon,
@@ -31,8 +30,15 @@ import {
   X,
 } from "lucide-react";
 import { confirmDelete, saveFile } from "@/lib/browser";
+import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
-import { cn, eventOccursOn, generateICS, getTodayStr } from "@/lib/utils";
+import {
+  cn,
+  eventOccursOn,
+  formatMonth,
+  generateICS,
+  getTodayStr,
+} from "@/lib/utils";
 import type {
   CalendarEvent,
   EventCategory,
@@ -43,41 +49,41 @@ import type {
 
 const CATEGORY_META: Record<
   EventCategory,
-  { label: string; dot: string; badge: string }
+  { label: () => string; dot: string; badge: string }
 > = {
   date: {
-    label: "데이트",
+    label: () => t("데이트", "Date"),
     dot: "bg-rosewood-500",
     badge: "bg-rosewood-50 text-rosewood-700 border-rosewood-200",
   },
   travel: {
-    label: "여행",
+    label: () => t("여행", "Travel"),
     dot: "bg-sky-500",
     badge: "bg-sky-50 text-sky-700 border-sky-200",
   },
   family: {
-    label: "가족 행사",
+    label: () => t("가족 행사", "Family"),
     dot: "bg-amber-500",
     badge: "bg-amber-50 text-amber-700 border-amber-200",
   },
   anniversary: {
-    label: "기념일",
+    label: () => t("기념일", "Anniversary"),
     dot: "bg-pink-500",
     badge: "bg-pink-50 text-pink-700 border-pink-200",
   },
   personal: {
-    label: "개인 일정",
+    label: () => t("개인 일정", "Personal"),
     dot: "bg-sage-500",
     badge: "bg-sage-50 text-sage-600 border-sage-200",
   },
 };
 
-const RECURRENCE_LABELS: Record<RecurrenceRule, string> = {
-  none: "반복 없음",
-  daily: "매일",
-  weekly: "매주",
-  monthly: "매월",
-  yearly: "매년",
+const RECURRENCE_LABELS: Record<RecurrenceRule, () => string> = {
+  none: () => t("반복 없음", "Doesn't repeat"),
+  daily: () => t("매일", "Every day"),
+  weekly: () => t("매주", "Every week"),
+  monthly: () => t("매월", "Every month"),
+  yearly: () => t("매년", "Every year"),
 };
 
 export default function CalendarPage() {
@@ -184,7 +190,9 @@ export default function CalendarPage() {
 
   const handleDeleteEvent = (ev: CalendarEvent) => {
     const label =
-      ev.recurrence === "none" ? ev.title : `${ev.title} (반복 일정 전체)`;
+      ev.recurrence === "none"
+        ? ev.title
+        : t(`${ev.title} (반복 일정 전체)`, `${ev.title} (all repeats)`);
     if (confirmDelete(label)) deleteEvent(ev.id);
   };
 
@@ -194,10 +202,13 @@ export default function CalendarPage() {
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-rosewood-500">
-            Shared Schedule · 공동 캘린더
+            {t("Shared Schedule · 공동 캘린더", "Shared Schedule")}
           </p>
           <h1 className="mt-1 font-serif text-2xl font-bold text-warmgray-900">
-            두 사람의 시간을 조율하는 스마트 캘린더
+            {t(
+              "두 사람의 시간을 조율하는 스마트 캘린더",
+              "One calendar for the two of you"
+            )}
           </h1>
         </div>
 
@@ -207,14 +218,14 @@ export default function CalendarPage() {
             className="btn-secondary text-xs py-2"
           >
             <RefreshCw className="h-3.5 w-3.5 text-sage-600" />
-            Google Calendar 동기화
+            {t("Google Calendar 동기화", "Google Calendar sync")}
           </button>
           <button
             onClick={handleExportICS}
             className="btn-secondary text-xs py-2"
           >
             <Download className="h-3.5 w-3.5" />
-            .ics 내보내기
+            {t(".ics 내보내기", "Export .ics")}
           </button>
           <button
             onClick={() => {
@@ -225,22 +236,23 @@ export default function CalendarPage() {
             className="btn-primary text-xs py-2"
           >
             <Plus className="h-4 w-4" />
-            일정 추가
+            {t("일정 추가", "Add event")}
           </button>
         </div>
       </div>
 
       {showSyncNotice && (
         <div className="rounded-2xl border border-sage-200 bg-sage-50 px-4 py-3 text-xs font-medium text-sage-600">
-          Google 캘린더 자동 동기화는 아직 준비 중이에요. 지금은 &lsquo;.ics
-          내보내기&rsquo;로 저장한 파일을 휴대폰 캘린더나 Google 캘린더(PC 웹 → 설정 →
-          가져오기)에서 불러올 수 있어요.
+          {t(
+            "Google 캘린더 자동 동기화는 아직 준비 중이에요. 지금은 ‘.ics 내보내기’로 저장한 파일을 휴대폰 캘린더나 Google 캘린더(PC 웹 → 설정 → 가져오기)에서 불러올 수 있어요.",
+            "Automatic Google Calendar sync isn't ready yet. For now, save a file with “Export .ics” and open it in your phone's calendar or in Google Calendar (on a computer: Settings → Import)."
+          )}
         </div>
       )}
 
       {/* Toolbar */}
       <div className="card-surface p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() =>
               setCursorDate((d) =>
@@ -248,12 +260,12 @@ export default function CalendarPage() {
               )
             }
             className="rounded-xl p-2 hover:bg-cream-100"
-            aria-label="이전"
+            aria-label={t("이전", "Previous")}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
           <h2 className="text-base font-bold text-warmgray-900 min-w-[140px] text-center">
-            {format(cursorDate, "yyyy년 M월", { locale: ko })}
+            {formatMonth(format(cursorDate, "yyyy-MM-dd"))}
           </h2>
           <button
             onClick={() =>
@@ -262,7 +274,7 @@ export default function CalendarPage() {
               )
             }
             className="rounded-xl p-2 hover:bg-cream-100"
-            aria-label="다음"
+            aria-label={t("다음", "Next")}
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -273,7 +285,7 @@ export default function CalendarPage() {
             }}
             className="rounded-xl border border-cream-300 px-3 py-1 text-xs font-semibold text-warmgray-700 hover:bg-cream-100"
           >
-            오늘
+            {t("오늘", "Today")}
           </button>
         </div>
 
@@ -290,7 +302,11 @@ export default function CalendarPage() {
                     : "text-warmgray-500"
                 )}
               >
-                {s === "all" ? "전체" : s === "shared" ? "공동 일정" : "개인 일정"}
+                {s === "all"
+                  ? t("전체", "All")
+                  : s === "shared"
+                  ? t("공동 일정", "Shared")
+                  : t("개인 일정", "Personal")}
               </button>
             ))}
           </div>
@@ -305,7 +321,7 @@ export default function CalendarPage() {
                   : "text-warmgray-500"
               )}
             >
-              월간
+              {t("월간", "Month")}
             </button>
             <button
               onClick={() => setViewMode("week")}
@@ -316,7 +332,7 @@ export default function CalendarPage() {
                   : "text-warmgray-500"
               )}
             >
-              주간
+              {t("주간", "Week")}
             </button>
           </div>
         </div>
@@ -327,7 +343,15 @@ export default function CalendarPage() {
         {/* Grid */}
         <section className="card-surface p-4 sm:p-5 lg:col-span-8">
           <div className="grid grid-cols-7 text-center text-xs font-semibold text-warmgray-400 pb-2">
-            {["일", "월", "화", "수", "목", "금", "토"].map((d, i) => (
+            {[
+              t("일", "Sun"),
+              t("월", "Mon"),
+              t("화", "Tue"),
+              t("수", "Wed"),
+              t("목", "Thu"),
+              t("금", "Fri"),
+              t("토", "Sat"),
+            ].map((d, i) => (
               <div
                 key={d}
                 className={cn(i === 0 && "text-rosewood-400", i === 6 && "text-sky-500")}
@@ -389,7 +413,8 @@ export default function CalendarPage() {
                     ))}
                     {dayEvs.length > (viewMode === "month" ? 2 : 5) && (
                       <p className="text-[10px] font-semibold text-rosewood-500 px-1">
-                        +{dayEvs.length - (viewMode === "month" ? 2 : 5)}개 더
+                        +{dayEvs.length - (viewMode === "month" ? 2 : 5)}
+                        {t("개 더", " more")}
                       </p>
                     )}
                   </div>
@@ -404,7 +429,8 @@ export default function CalendarPage() {
           <div className="card-surface p-5">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-warmgray-900">
-                {selectedDate} 일정 ({selectedDayEvents.length})
+                {t(`${selectedDate} 일정`, `Events on ${selectedDate}`)} (
+                {selectedDayEvents.length})
               </h3>
               <button
                 onClick={() => {
@@ -414,14 +440,17 @@ export default function CalendarPage() {
                 }}
                 className="text-xs font-semibold text-rosewood-600 hover:underline"
               >
-                + 추가
+                {t("+ 추가", "+ Add")}
               </button>
             </div>
 
             <div className="mt-3 space-y-2">
               {selectedDayEvents.length === 0 ? (
                 <p className="py-6 text-center text-xs text-warmgray-400">
-                  이 날짜에 등록된 일정이 없습니다.
+                  {t(
+                    "이 날짜에 등록된 일정이 없습니다.",
+                    "Nothing planned on this day."
+                  )}
                 </p>
               ) : (
                 selectedDayEvents.map((ev) => (
@@ -442,10 +471,12 @@ export default function CalendarPage() {
                           CATEGORY_META[ev.category].badge
                         )}
                       >
-                        {CATEGORY_META[ev.category].label}
+                        {CATEGORY_META[ev.category].label()}
                       </span>
                       <span className="text-[10px] font-semibold text-warmgray-500">
-                        {ev.scope === "shared" ? "공동" : "개인"}
+                        {ev.scope === "shared"
+                          ? t("공동", "Shared")
+                          : t("개인", "Personal")}
                       </span>
                       {ev.visibility === "private" && (
                         <Lock className="h-3 w-3 text-warmgray-400" />
@@ -460,7 +491,9 @@ export default function CalendarPage() {
                       {ev.title}
                     </p>
                     <p className="text-xs text-warmgray-500">
-                      {ev.allDay ? "종일" : `${ev.startTime} - ${ev.endTime}`}
+                      {ev.allDay
+                        ? t("종일", "All day")
+                        : `${ev.startTime} - ${ev.endTime}`}
                     </p>
                   </button>
                 ))
@@ -479,7 +512,7 @@ export default function CalendarPage() {
                       CATEGORY_META[selectedEvent.category].badge
                     )}
                   >
-                    {CATEGORY_META[selectedEvent.category].label}
+                    {CATEGORY_META[selectedEvent.category].label()}
                   </span>
                   <h3 className="mt-2 text-base font-bold text-warmgray-900">
                     {selectedEvent.title}
@@ -488,7 +521,7 @@ export default function CalendarPage() {
                 <button
                   onClick={() => handleDeleteEvent(selectedEvent)}
                   className="rounded-lg p-1.5 text-warmgray-400 hover:bg-rosewood-50 hover:text-rosewood-600"
-                  title="일정 삭제"
+                  title={t("일정 삭제", "Delete event")}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -517,18 +550,21 @@ export default function CalendarPage() {
                 )}
                 <p className="flex items-center gap-2">
                   <Repeat className="h-3.5 w-3.5 text-rosewood-500" />
-                  {RECURRENCE_LABELS[selectedEvent.recurrence]}
+                  {RECURRENCE_LABELS[selectedEvent.recurrence]()}
                 </p>
                 <p className="flex items-center gap-2">
                   <Bell className="h-3.5 w-3.5 text-rosewood-500" />
-                  사전 알림: {selectedEvent.reminderMinutes}분 전
+                  {t(
+                    `사전 알림: ${selectedEvent.reminderMinutes}분 전`,
+                    `Reminder: ${selectedEvent.reminderMinutes} min before`
+                  )}
                 </p>
               </div>
 
               {/* Event Checklist */}
               <div className="border-t border-cream-200 pt-3">
                 <p className="text-xs font-bold text-warmgray-800 mb-2">
-                  일정 체크리스트
+                  {t("일정 체크리스트", "Checklist")}
                 </p>
                 <div className="space-y-1.5">
                   {selectedEvent.checklist.map((item) => (
@@ -566,11 +602,14 @@ export default function CalendarPage() {
                     type="text"
                     value={newCheckText}
                     onChange={(e) => setNewCheckText(e.target.value)}
-                    placeholder="준비물이나 할 일 추가..."
+                    placeholder={t("준비물, 할 일", "Add an item")}
                     className="input-field py-1.5 text-xs"
                   />
-                  <button type="submit" className="btn-secondary py-1.5 px-3 text-xs">
-                    추가
+                  <button
+                    type="submit"
+                    className="btn-secondary py-1.5 px-3 text-xs"
+                  >
+                    {t("추가", "Add")}
                   </button>
                 </form>
               </div>
@@ -581,14 +620,14 @@ export default function CalendarPage() {
 
       {/* Add Event Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-warmgray-900/35 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-warmgray-900/35 backdrop-blur-xs p-4">
           <form
             onSubmit={handleCreateEvent}
             className="w-full max-w-lg rounded-3xl border border-cream-200 bg-white p-6 shadow-float space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-warmgray-900">
-                새 일정 등록
+                {t("새 일정 등록", "New event")}
               </h2>
               <button
                 type="button"
@@ -601,14 +640,17 @@ export default function CalendarPage() {
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                일정 제목
+                {t("일정 제목", "Title")}
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="예: 한남동 전시회 데이트"
+                placeholder={t(
+                  "예: 한남동 전시회 데이트",
+                  "e.g. Exhibition date"
+                )}
                 className="input-field mt-1"
               />
             </div>
@@ -616,38 +658,42 @@ export default function CalendarPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  구분
+                  {t("구분", "Calendar")}
                 </label>
                 <select
                   value={scope}
                   onChange={(e) => setScope(e.target.value as EventScope)}
                   className="input-field mt-1"
                 >
-                  <option value="shared">공동 일정</option>
-                  <option value="personal">개인 일정</option>
+                  <option value="shared">{t("공동 일정", "Shared")}</option>
+                  <option value="personal">{t("개인 일정", "Personal")}</option>
                 </select>
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  유형
+                  {t("유형", "Type")}
                 </label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as EventCategory)}
                   className="input-field mt-1"
                 >
-                  <option value="date">데이트</option>
-                  <option value="travel">여행</option>
-                  <option value="family">가족 행사</option>
-                  <option value="anniversary">기념일</option>
-                  <option value="personal">개인</option>
+                  <option value="date">{t("데이트", "Date")}</option>
+                  <option value="travel">{t("여행", "Travel")}</option>
+                  <option value="family">{t("가족 행사", "Family")}</option>
+                  <option value="anniversary">
+                    {t("기념일", "Anniversary")}
+                  </option>
+                  <option value="personal">{t("개인", "Personal")}</option>
                 </select>
               </div>
             </div>
 
             {scope === "personal" && (
               <div className="flex items-center gap-2 text-xs">
-                <span className="font-semibold text-warmgray-600">공개 범위:</span>
+                <span className="font-semibold text-warmgray-600">
+                  {t("공개 범위:", "Who can see it:")}
+                </span>
                 <button
                   type="button"
                   onClick={() => setVisibility("shared")}
@@ -658,7 +704,7 @@ export default function CalendarPage() {
                       : "bg-cream-100 text-warmgray-500"
                   )}
                 >
-                  파트너에게도 표시
+                  {t("파트너에게도 표시", "My partner too")}
                 </button>
                 <button
                   type="button"
@@ -670,7 +716,7 @@ export default function CalendarPage() {
                       : "bg-cream-100 text-warmgray-500"
                   )}
                 >
-                  나만 보기
+                  {t("나만 보기", "Only me")}
                 </button>
               </div>
             )}
@@ -678,7 +724,7 @@ export default function CalendarPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  시작일
+                  {t("시작일", "Starts")}
                 </label>
                 <input
                   type="date"
@@ -693,7 +739,7 @@ export default function CalendarPage() {
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  종료일
+                  {t("종료일", "Ends")}
                 </label>
                 <input
                   type="date"
@@ -711,14 +757,14 @@ export default function CalendarPage() {
                 checked={allDay}
                 onChange={(e) => setAllDay(e.target.checked)}
               />
-              종일 일정
+              {t("종일 일정", "All-day event")}
             </label>
 
             {!allDay && (
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    시작 시간
+                    {t("시작 시간", "Start time")}
                   </label>
                   <input
                     type="time"
@@ -730,7 +776,7 @@ export default function CalendarPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    종료 시간
+                    {t("종료 시간", "End time")}
                   </label>
                   <input
                     type="time"
@@ -746,7 +792,7 @@ export default function CalendarPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  반복 규칙
+                  {t("반복 규칙", "Repeat")}
                 </label>
                 <select
                   value={recurrence}
@@ -755,56 +801,64 @@ export default function CalendarPage() {
                   }
                   className="input-field mt-1"
                 >
-                  <option value="none">반복 없음</option>
-                  <option value="daily">매일</option>
-                  <option value="weekly">매주</option>
-                  <option value="monthly">매월</option>
-                  <option value="yearly">매년</option>
+                  <option value="none">{t("반복 없음", "Never")}</option>
+                  <option value="daily">{t("매일", "Daily")}</option>
+                  <option value="weekly">{t("매주", "Weekly")}</option>
+                  <option value="monthly">{t("매월", "Monthly")}</option>
+                  <option value="yearly">{t("매년", "Yearly")}</option>
                 </select>
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  사전 알림
+                  {t("사전 알림", "Remind me before")}
                 </label>
                 <select
                   value={reminderMinutes}
                   onChange={(e) => setReminderMinutes(Number(e.target.value))}
                   className="input-field mt-1"
                 >
-                  <option value={10}>10분 전</option>
-                  <option value={30}>30분 전</option>
-                  <option value={60}>1시간 전</option>
-                  <option value={1440}>하루 전</option>
+                  <option value={10}>{t("10분 전", "10 min")}</option>
+                  <option value={30}>{t("30분 전", "30 min")}</option>
+                  <option value={60}>{t("1시간 전", "1 hour")}</option>
+                  <option value={1440}>{t("하루 전", "1 day")}</option>
                 </select>
               </div>
             </div>
             <p className="text-xs leading-relaxed text-warmgray-500">
-              알림은 이 앱에서 직접 울리지 않아요. .ics로 내보내 휴대폰 캘린더에
-              넣으면 그 캘린더가 알려 줘요.
+              {t(
+                "알림은 이 앱에서 직접 울리지 않아요. .ics로 내보내 휴대폰 캘린더에 넣으면 그 캘린더가 알려 줘요.",
+                "This app doesn't ring reminders itself. Export .ics and add the file to your phone's calendar, and that calendar will remind you."
+              )}
             </p>
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                장소
+                {t("장소", "Place")}
               </label>
               <input
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="예: 서울 성동구 서울숲길"
+                placeholder={t(
+                  "예: 서울 성동구 서울숲길",
+                  "e.g. Seoul Forest, Seoul"
+                )}
                 className="input-field mt-1"
               />
             </div>
 
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                메모
+                {t("메모", "Note")}
               </label>
               <textarea
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="예약 정보나 준비 메모"
+                placeholder={t(
+                  "예약 정보나 준비 메모",
+                  "Booking details or things to prepare"
+                )}
                 className="input-field mt-1 resize-none"
               />
             </div>
@@ -815,10 +869,10 @@ export default function CalendarPage() {
                 onClick={() => setShowNewModal(false)}
                 className="btn-secondary"
               >
-                취소
+                {t("취소", "Cancel")}
               </button>
               <button type="submit" className="btn-primary">
-                일정 저장
+                {t("일정 저장", "Save event")}
               </button>
             </div>
           </form>
