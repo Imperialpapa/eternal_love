@@ -129,6 +129,5 @@ PAGES_BASE_PATH=/eternal_love pnpm build   # 결과: out/
 
 ### 쓰지 않는 코드
 
-- **`supabase/drafts/`, `src/lib/supabase/`** — 처음 설계한 Supabase용 초안입니다. 앱은 쓰지 않습니다. 접근 권한 규칙에 빈틈이 있으니 SQL을 실행하지 마세요.
 - **`/api/calendar/google`** — 인증 주소만 만듭니다. 동기화는 없습니다.
 - **`/api/ai/assistant`** — 서버로 실행하고 `OPENAI_API_KEY`를 넣으면 OpenAI를 씁니다. 로그인 없이 호출할 수 있으므로 공개 서버에는 키를 넣지 마세요.
