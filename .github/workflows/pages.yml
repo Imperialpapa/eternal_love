@@ -38,8 +38,8 @@ jobs:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           # 두 휴대폰 연결에 쓰는 서버(README의 '두 휴대폰을 연결할 서버'). 없으면 연결 기능이 빠진 채 빌드된다.
           # 둘 다 브라우저에 공개되는 값이라 비밀(secrets)이 아니라 변수(vars)에 둔다.
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          NEXT_PUBLIC_FIREBASE_DATABASE_URL: ${{ vars.FIREBASE_DATABASE_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: out

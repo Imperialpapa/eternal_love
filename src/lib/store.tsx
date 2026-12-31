@@ -468,7 +468,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
 
     leaveSpace: async () => {
-      if (coupleId) await leaveCouple(coupleId);
+      if (coupleId) await leaveCouple();
       setState(withoutSync);
     },
 

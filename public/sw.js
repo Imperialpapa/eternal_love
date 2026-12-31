@@ -1,5 +1,5 @@
 // 인터넷이 끊겨도 앱이 열리도록 화면과 정적 파일을 저장해 둔다.
-const CACHE = "our-days-v4";
+const CACHE = "our-days-v5";
 // 앱이 놓인 경로. GitHub Pages에서는 "/eternal_love/", 그 밖에는 "/".
 const BASE = new URL("./", self.location.href).pathname;
 const PAGES = [

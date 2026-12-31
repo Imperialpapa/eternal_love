@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Heart, Smartphone, X } from "lucide-react";
 import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
-import { CAN_SYNC } from "@/lib/supabase/client";
+import { CAN_SYNC } from "@/lib/firebase/client";
 import { getTodayStr } from "@/lib/utils";
 
 export function CoupleConnectModal({ onClose }: { onClose: () => void }) {

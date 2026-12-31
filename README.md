@@ -35,7 +35,7 @@ Between의 **친밀감·소통**, Google Calendar의 **일정·생활 관리**, 
 
 알아 둘 점:
 
-- 기록과 사진이 Supabase 서버에도 저장되고, **서버를 관리하는 사람은 그 내용을 볼 수 있습니다.**
+- 기록과 사진이 Firebase 서버에도 저장되고, **서버를 관리하는 사람은 그 내용을 볼 수 있습니다.**
 - **'나만 보기' 기록은 서버로 보내지 않습니다.** 쓴 기기에만 있으므로, 휴대폰을 바꿀 때 따라오지 않습니다.
 - 초대 코드는 24시간 안에 기기 한 대에서만 쓸 수 있습니다. 휴대폰을 바꾸거나 태블릿을 더할 때는 설정의 **기기 추가**로 새 코드를 만듭니다.
 - 휴대폰을 잃어버렸다면 다른 휴대폰의 설정에서 그 기기를 **끊기** 하세요. 이미 그 기기에 있던 기록은 지워지지 않습니다.
@@ -43,38 +43,36 @@ Between의 **친밀감·소통**, Google Calendar의 **일정·생활 관리**, 
 
 ### 두 휴대폰을 연결할 서버
 
-[Supabase](https://supabase.com)의 무료 요금제로 준비합니다. 처음 한 번만 하면 됩니다.
+[Firebase](https://firebase.google.com)의 무료 요금제(Spark)로 준비합니다. 카드를 등록하지 않아도 되고, 처음 한 번만 하면 됩니다. 아래 굵은 글씨는 [Firebase 콘솔](https://console.firebase.google.com)의 영어 메뉴 이름이라, 한국어 화면에서는 번역되어 보일 수 있습니다.
 
-1. Supabase에서 새 프로젝트를 만듭니다. 지역은 **Northeast Asia (Seoul)** 을 고릅니다.
-2. **Authentication → Sign In / Providers** 에서 **Allow anonymous sign-ins** 를 켜고 저장합니다. 이메일이나 비밀번호 없이 기기마다 계정이 하나씩 생깁니다.
-3. **SQL Editor** 에 [`supabase/migrations/20261231000000_two_phone_sync.sql`](supabase/migrations/20261231000000_two_phone_sync.sql)의 내용을 모두 붙여 넣고 실행합니다. 지우는 명령이 있다는 경고 창이 나오면 **Run query** 를 누릅니다. '연결 끊기'에 쓰는 함수 때문에 나오는 창이고, 새 프로젝트에서 지워지는 것은 없습니다.
-4. 프로젝트 첫 화면에서 주소 옆의 **Copy** 를 눌러 **Project URL** 과 **Publishable key**(`sb_publishable_…`)를 하나씩 복사합니다. 화면 위쪽의 **Connect** 에도 있습니다.
-5. GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables** 에 `SUPABASE_URL` 과 `SUPABASE_PUBLISHABLE_KEY` 라는 이름으로 저장합니다. 둘 다 앱에 그대로 들어가 공개되는 값입니다. `service_role` 이나 `sb_secret_…` 키는 모든 기록을 읽을 수 있으니 넣지 마세요.
-6. **Actions → Deploy to GitHub Pages → Run workflow** 로 다시 배포합니다.
+1. 콘솔에서 새 프로젝트를 만듭니다. Google Analytics는 쓰지 않으니 꺼도 됩니다.
+2. **Security → Authentication** 의 **Sign-in method** 탭에서 **Anonymous** 를 켭니다. 이메일이나 비밀번호 없이 기기마다 계정이 하나씩 생깁니다.
+3. **Databases & Storage → Realtime Database** 에서 **Create database** 를 누릅니다. 위치는 한국에서 가장 가까운 **Singapore**, 모드는 **Locked mode** 를 고릅니다. 위치는 나중에 바꿀 수 없습니다.
+4. Realtime Database의 **Rules** 탭에 있는 글을 모두 지우고, [`firebase/database.rules.json`](firebase/database.rules.json)의 내용을 통째로 붙여 넣은 뒤 **Publish** 를 누릅니다.
+5. 앱에 넣을 두 값을 복사합니다.
+   - **데이터베이스 주소**: Realtime Database의 **Data** 탭 위쪽에 있습니다. `https://이름.asia-southeast1.firebasedatabase.app` 모양입니다.
+   - **API 키**: **Settings → General** 아래쪽의 **Your apps** 에서 웹 앱(`</>`)을 등록하면 나오는 `apiKey` 값입니다.
+6. GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables** 에 `FIREBASE_DATABASE_URL` 과 `FIREBASE_API_KEY` 라는 이름으로 저장합니다. 둘 다 앱에 그대로 들어가 공개되는 값입니다. **Service accounts** 탭의 비공개 키와 데이터베이스 비밀번호(secret)는 모든 기록을 읽을 수 있으니 넣지 마세요.
+7. **Actions → Deploy to GitHub Pages → Run workflow** 로 다시 배포합니다.
 
-내 컴퓨터에서 실행할 때는 `.env.local` 에 `NEXT_PUBLIC_SUPABASE_URL` 과 `NEXT_PUBLIC_SUPABASE_ANON_KEY` 로 넣습니다.
+내 컴퓨터에서 실행할 때는 `.env.local` 에 `NEXT_PUBLIC_FIREBASE_DATABASE_URL` 과 `NEXT_PUBLIC_FIREBASE_API_KEY` 로 넣습니다.
 
-서버 하나에는 공간을 하나만 만들 수 있습니다. 두 사람이 연결한 뒤에는, 앱 주소를 아는 다른 사람도 이 서버에 아무것도 저장할 수 없습니다. 2번의 설정을 다시 끄면 새 기기 등록까지 막습니다. 연결된 휴대폰은 계속 쓸 수 있고, 기기를 더할 때만 잠시 켜면 됩니다.
+서버 하나에는 공간을 하나만 만들 수 있고, 먼저 연결한 사람이 그 공간을 갖습니다. **배포가 끝나면 바로 연결하세요.** 공간이 생긴 뒤에는, 앱 주소를 알아도 초대받지 않은 사람은 서버의 기록을 읽거나 쓸 수 없습니다.
 
-#### 서버가 멈췄을 때
-
-무료 프로젝트는 일주일쯤 쓰지 않으면 멈춥니다. 앱에는 '오프라인'으로 나옵니다. Supabase 관리 화면에서 프로젝트를 다시 켜면, 그동안 휴대폰에 쓴 기록이 저절로 올라갑니다.
+무료 요금제는 1GB까지 저장하고 한 달에 10GB까지 내려받을 수 있습니다. 앱은 기록을 저장할 자리가 남도록 사진을 0.9GB까지만 올립니다. 300KB짜리 사진으로 약 2,200장입니다.
 
 #### 연결된 휴대폰을 모두 잃어버렸을 때
 
-SQL Editor에서 아래 한 줄을 실행하면 두 사람의 새 초대 코드가 나옵니다. 새 휴대폰의 첫 화면에 넣으면 서버의 기록이 돌아옵니다.
+Realtime Database의 **Data** 탭에서 초대 코드를 직접 만들 수 있습니다. 새 휴대폰의 첫 화면에 그 코드를 넣으면 서버의 기록이 돌아옵니다.
 
-```sql
-select * from private.rescue_codes();
-```
+1. 영어 대문자와 숫자로 여덟 글자짜리 코드를 정합니다. 남이 짐작할 수 없는 것으로 하세요.
+2. `space` 의 `invites` 아래에(없으면 만들어) 그 코드를 이름으로 하는 항목을 만듭니다. 그 안에 `person` 을 만들고, 값으로 `user-a` 나 `user-b` 를 적습니다. 누가 `user-a` 인지는 `space/records/users:user-a` 의 `data` 에 적힌 애칭으로 알 수 있습니다.
+
+이렇게 만든 코드는 기한이 없고, 기기 한 대에서만 쓸 수 있습니다.
 
 #### 공간 지우기
 
-마지막 기기에서 **이 기기의 연결 끊기**를 누르면 서버의 기록과 사진이 함께 지워집니다. 그럴 수 있는 기기가 없으면 SQL Editor에서 아래 한 줄을 실행하고, **Storage → photos** 의 폴더를 지웁니다. 서버의 기록은 되돌릴 수 없습니다.
-
-```sql
-delete from public.couples;
-```
+마지막 기기에서 **이 기기의 연결 끊기**를 누르면 서버의 기록과 사진이 함께 지워집니다. 그럴 수 있는 기기가 없으면 **Data** 탭에서 `space` 를 지우거나, 위의 방법으로 한 대를 다시 연결해 나머지 기기를 모두 끊은 뒤 마지막으로 끊으세요. 서버의 기록은 되돌릴 수 없습니다.
 
 ## 주요 기능
 
@@ -124,11 +122,13 @@ PAGES_BASE_PATH=/eternal_love pnpm build   # 결과: out/
 연결한 뒤에도 앱은 기기에 저장된 기록으로 움직이고, `src/lib/sync/`가 서버와 맞춥니다.
 
 - 기록을 한 건씩 비교해 보냅니다. 두 사람이 같은 기록의 서로 다른 항목을 고치면 둘 다 남고, 같은 항목을 고치면 서버에 나중에 닿은 쪽이 남습니다. 한쪽이 지운 기록은 지워집니다.
-- 앱은 테이블을 직접 읽거나 쓸 수 없고, `supabase/migrations/`의 SQL 함수만 부를 수 있습니다. 함수가 매번 로그인한 기기의 공간을 확인합니다.
-- 상대방이 쓴 오늘의 질문 답변은, 내가 답하기 전까지 서버가 내용을 빼고 보냅니다.
+- 서버는 Firebase Realtime Database입니다. SDK 없이 REST로 부르고, 새 기록이 생기면 이벤트 스트림으로 바로 듣습니다(`src/lib/firebase/client.ts`).
+- 누가 무엇을 읽고 쓸 수 있는지는 `firebase/database.rules.json`이 정합니다. 이 파일을 고치면 콘솔에도 다시 게시해야 합니다.
+- 기록에는 저장한 순서대로 번호가 붙습니다. 그사이 다른 기기가 저장했다면 서버가 거절하고, 앱은 그것부터 받아 합친 뒤 다시 보냅니다.
+- 상대방이 쓴 오늘의 질문 답변은, 내가 답하기 전까지 서버가 내용을 보여 주지 않습니다.
 
-### 아직 연결되지 않은 코드
+### 쓰지 않는 코드
 
-- **`supabase/drafts/`** — 처음 설계한 데이터베이스 초안입니다. 접근 권한 규칙에 빈틈이 있으니 실행하지 마세요.
+- **`supabase/drafts/`, `src/lib/supabase/`** — 처음 설계한 Supabase용 초안입니다. 앱은 쓰지 않습니다. 접근 권한 규칙에 빈틈이 있으니 SQL을 실행하지 마세요.
 - **`/api/calendar/google`** — 인증 주소만 만듭니다. 동기화는 없습니다.
 - **`/api/ai/assistant`** — 서버로 실행하고 `OPENAI_API_KEY`를 넣으면 OpenAI를 씁니다. 로그인 없이 호출할 수 있으므로 공개 서버에는 키를 넣지 마세요.

@@ -8,6 +8,7 @@ const APP_STORE = "app";
 const PHOTO_STORE = "photos";
 const STATE_KEY = "state";
 const SAVED_AT_KEY = "savedAt";
+const SESSION_KEY = "session";
 const LEGACY_STORAGE_KEY = "our_days_eternal_love_state_v1";
 
 let connection: Promise<IDBDatabase> | null = null;
@@ -169,31 +170,28 @@ export function onPhotoReceived(key: string, notify: () => void): () => void {
   };
 }
 
-/**
- * Supabase의 로그인 정보를 기록과 같은 곳에 둔다.
- * 기록을 지우면 로그인도 함께 지워진다.
- */
-export const sessionStorage = {
-  getItem: async (key: string): Promise<string | null> =>
-    (await transact("readonly", (app) => result(app.get(key)))) ?? null,
-  setItem: (key: string, value: string) =>
-    transact("readwrite", async (app) => {
-      app.put(value, key);
-    }),
-  removeItem: (key: string) =>
-    transact("readwrite", async (app) => {
-      app.delete(key);
-    }),
-};
+/** 서버에 로그인한 상태. 기록과 같은 곳에 두어, 기록을 지우면 함께 지워진다. */
+export interface Session {
+  uid: string;
+  token: string;
+  refreshToken: string;
+  /** token을 새로 받아야 하는 시각 */
+  renewAt: number;
+}
+
+export const loadSession = (): Promise<Session | undefined> =>
+  transact("readonly", (app) => result(app.get(SESSION_KEY)));
+
+export const saveSession = (session: Session): Promise<void> =>
+  transact("readwrite", async (app) => {
+    app.put(session, SESSION_KEY);
+  });
 
 /** 이 기기의 로그인을 지운다. 인터넷이 없어도 된다. */
-export function clearSession(): Promise<void> {
-  return transact("readwrite", async (app) => {
-    for (const key of await result(app.getAllKeys())) {
-      if (key !== STATE_KEY && key !== SAVED_AT_KEY) app.delete(key);
-    }
+export const clearSession = (): Promise<void> =>
+  transact("readwrite", async (app) => {
+    app.delete(SESSION_KEY);
   });
-}
 
 /** 저장본을 읽는다. 저장한 적이 없으면 null, 읽지 못하면 예외를 던진다. */
 export async function loadState(): Promise<unknown> {

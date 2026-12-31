@@ -10,7 +10,7 @@ import { plural, t } from "@/lib/language";
 import { isSampleSpace } from "@/lib/seed-data";
 import { getMissingPhotoKeys } from "@/lib/storage";
 import { useAppStore } from "@/lib/store";
-import { createInvite, removeDevices, type Invite } from "@/lib/sync/api";
+import { createInvite, removeDevices } from "@/lib/sync/api";
 import { useSyncStatus } from "@/lib/sync/status";
 import type { UserProfile } from "@/types/domain";
 
@@ -75,8 +75,8 @@ function NotConnected() {
       )}
       <p className="rounded-2xl bg-cream-100/70 p-3 text-xs leading-relaxed text-warmgray-600">
         {t(
-          "연결하면 기록과 사진이 이 앱의 Supabase 서버에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요. '나만 보기' 기록은 보내지 않아요.",
-          "Once connected, records and photos are also stored on this app's Supabase server, and whoever runs the server can read them. “Only me” records are never sent."
+          "연결하면 기록과 사진이 이 앱의 Firebase 서버에도 저장되고, 서버를 관리하는 사람은 그 내용을 볼 수 있어요. '나만 보기' 기록은 보내지 않아요.",
+          "Once connected, records and photos are also stored on this app's Firebase server, and whoever runs the server can read them. “Only me” records are never sent."
         )}
       </p>
       <div className="space-y-3 border-t border-cream-200 pt-4">
@@ -132,8 +132,8 @@ function Connected() {
           {syncStatus.kind === "offline" && (
             <p>
               {t(
-                "그동안 쓴 기록은 이 기기에 저장되고, 연결되면 저절로 보내요. 인터넷이 되는데도 계속 이러면 서버가 쉬고 있을 수 있어요. 일주일 넘게 쓰지 않으면 Supabase가 멈추니, 관리 화면에서 다시 켜 주세요.",
-                "What you write is saved on this device and sent once you're back online. If this lasts although you're online, the server may be paused: Supabase stops after about a week without use. Resume it in the Supabase dashboard."
+                "그동안 쓴 기록은 이 기기에 저장되고, 연결되면 저절로 보내요.",
+                "What you write is saved on this device and sent once you're back online."
               )}
             </p>
           )}
@@ -219,7 +219,7 @@ function getInviteText(code: string): string {
 function InviteBox({ person }: { person: UserProfile }) {
   const { currentUser } = useAppStore();
   const { busy, problem, run } = useServerAction();
-  const [invite, setInvite] = useState<Invite | null>(null);
+  const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const isMe = person.id === currentUser.id;
 
@@ -256,7 +256,7 @@ function InviteBox({ person }: { person: UserProfile }) {
     );
   }
 
-  const code = formatCode(invite.code);
+  const code = formatCode(invite);
   const text = getInviteText(code);
   return (
     <div className="space-y-3 rounded-2xl border border-rosewood-200 bg-rosewood-50/50 p-4 text-center">

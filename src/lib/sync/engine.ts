@@ -78,7 +78,6 @@ export function startEngine(host: Host): SyncEngine {
   let running = false;
   /** 맞추는 동안 다시 맞춰 달라는 부탁을 받았는지 */
   let runAgain = false;
-  let serverFull = false;
   let phoneFull = false;
   /** 사진을 옮기지 못한 까닭 */
   const photoProblems = new Map<"send" | "receive", ServerError>();
@@ -129,9 +128,7 @@ export function startEngine(host: Host): SyncEngine {
   const sendableChanges = (): Change[] =>
     unsentChanges().filter(
       (change) =>
-        !isUnsendable(change) &&
-        (!serverFull || !change.data) &&
-        photosToUpload(change).length === 0,
+        !isUnsendable(change) && photosToUpload(change).length === 0,
     );
 
   const takeBatch = (changes: Change[]): Change[] => {
@@ -172,9 +169,6 @@ export function startEngine(host: Host): SyncEngine {
           }
           batchSize = Math.max(1, Math.floor(batch.length / 2));
           more = true;
-        } else if (err.kind === "full" && !serverFull) {
-          serverFull = true;
-          more = true;
         } else {
           throw err;
         }
@@ -188,7 +182,6 @@ export function startEngine(host: Host): SyncEngine {
     if (running || !isCurrent()) return;
     running = true;
     runAgain = false;
-    serverFull = false;
     checked = announced;
     window.clearTimeout(retryTimer);
     try {
@@ -220,16 +213,6 @@ export function startEngine(host: Host): SyncEngine {
   }
 
   const currentStatus = (): SyncStatus => {
-    if (serverFull) {
-      return {
-        kind: "error",
-        describe: () =>
-          t(
-            "서버의 저장 공간이 가득 차서 새 기록을 보내지 못해요. 필요 없는 기록을 지워 주세요.",
-            "The server is out of space, so new records can't be sent. Please delete some you don't need.",
-          ),
-      };
-    }
     const unsent = unsentChanges();
     const stuck = unsent.filter(isUnsendable).length;
     if (stuck > 0) {
@@ -350,7 +333,7 @@ export function startEngine(host: Host): SyncEngine {
       },
       async (key) => {
         const photo = await getPhoto(key);
-        if (photo) await uploadPhoto(coupleId, key, photo);
+        if (photo) await uploadPhoto(key, photo);
         uploaded.add(key);
         void run();
       },
@@ -362,7 +345,7 @@ export function startEngine(host: Host): SyncEngine {
     if (orphans.length === 0) return;
     const used = photoKeysIn(host.getState());
     const unused = orphans.filter((key) => !used.has(key));
-    if (unused.length > 0) await deletePhotos(coupleId, unused);
+    await deletePhotos(unused);
     if (!isCurrent()) return;
     host.setState((prev) => {
       const sync = prev.sync as SyncState;
@@ -384,7 +367,7 @@ export function startEngine(host: Host): SyncEngine {
         "receive",
         () => wanted.pop(),
         async (key) => {
-          const photo = await downloadPhoto(coupleId, key);
+          const photo = await downloadPhoto(key);
           if (!isCurrent()) return;
           if (!photo) missing.add(key);
           else {
@@ -402,12 +385,16 @@ export function startEngine(host: Host): SyncEngine {
 
   const openChannel = oneAtATime(async () => {
     if (channel) return;
-    const opened = await listen(coupleId, {
+    const opened = await listen({
       // 알림이 끊겼던 동안의 변경은 알려 주지 않으므로 이어질 때마다 확인한다.
       onLive: () => void run(),
       onRevision: (rev) => {
         announced = Math.max(announced, rev);
         if (announced > cursor()) void run();
+      },
+      // 다음에 확인할 때(moveTheRest) 다시 연다.
+      onClose: () => {
+        channel = null;
       },
     });
     if (isCurrent()) channel = opened;
@@ -431,6 +418,9 @@ export function startEngine(host: Host): SyncEngine {
   const syncNow = () => {
     attempt += 1;
     failures = 0;
+    // 휴대폰이 잠든 사이 알림이 소리 없이 끊겼을 수 있다. 맞춘 뒤 새로 잇는다.
+    channel?.stop();
+    channel = null;
     if (running) runAgain = true;
     else void run();
   };

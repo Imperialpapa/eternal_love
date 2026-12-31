@@ -19,7 +19,7 @@ import { saveFile } from "@/lib/browser";
 import { plural, t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
 import { useIsDisconnected } from "@/lib/sync/status";
-import { CAN_SYNC } from "@/lib/supabase/client";
+import { CAN_SYNC } from "@/lib/firebase/client";
 import { toServerError } from "@/lib/sync/api";
 import { cn, getTodayStr } from "@/lib/utils";
 import type { Visibility } from "@/types/domain";
@@ -425,8 +425,8 @@ export default function SettingsPage() {
           {
             {
               on: t(
-                "기록은 이 기기와 이 앱의 Supabase 서버에 저장돼요. '나만 보기' 기록은 서버로 보내지 않으니 이 기기에만 있어요. 서버에 문제가 생길 때를 대비해 가끔 백업해 두세요.",
-                "Records are saved on this device and on this app's Supabase server. “Only me” records are never sent, so they're only on this device. Save a backup now and then in case something happens to the server."
+                "기록은 이 기기와 이 앱의 Firebase 서버에 저장돼요. '나만 보기' 기록은 서버로 보내지 않으니 이 기기에만 있어요. 서버에 문제가 생길 때를 대비해 가끔 백업해 두세요.",
+                "Records are saved on this device and on this app's Firebase server. “Only me” records are never sent, so they're only on this device. Save a backup now and then in case something happens to the server."
               ),
               lost: t(
                 "연결이 끊어져서 지금 쓰는 기록은 이 기기에만 저장돼요. 다시 연결하면 서버로 보내요. 그전까지는 백업해 두는 것이 안전해요.",

@@ -1,0 +1,94 @@
+// OUR DAYS — 두 휴대폰을 연결하는 서버의 규칙
+//
+// Firebase 콘솔의 Realtime Database → 규칙에 통째로 붙여 넣고 게시한다.
+// 기기 한 대가 익명 계정 하나다. live/devices에 있는 기기만 기록을 읽고 쓴다.
+{
+  "rules": {
+    // 앱은 여기를 읽어 보고 이 규칙이 게시됐는지 안다. 값은 없다.
+    "ready": { ".read": "auth != null" },
+
+    "space": {
+      // 통째로 쓰는 것은 두 때뿐이다. 비어 있을 때 새로 만들기, 연결된 기기가 모두 지우기.
+      // 공간은 하나뿐이라, 두 사람이 연결한 뒤에는 다른 사람이 아무것도 저장할 수 없다.
+      ".write": "auth != null && (data.exists() ? !newData.exists() && data.child('live/devices/' + auth.uid).exists() : newData.child('live/devices/' + auth.uid).exists())",
+
+      "id": {
+        ".read": "auth != null && root.child('space/live/devices/' + auth.uid).exists()"
+      },
+
+      // 바뀔 때마다 연결된 기기에 바로 알린다. 기록의 내용은 여기 두지 않는다.
+      "live": {
+        ".read": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+        // 마지막으로 저장한 기록의 번호
+        "rev": {
+          ".write": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+          ".validate": "data.exists() ? newData.val() > data.val() : newData.val() === 0"
+        },
+        "devices": {
+          "$uid": {
+            // 들어올 때는 하루가 지나지 않은 초대 코드를 이 기기가 쓴 것으로 표시해야 한다.
+            // 끊는 것은 연결된 기기면 되지만, 아무도 열 수 없는 공간이 남지 않게 한 대는 남긴다.
+            ".write": "auth != null && (newData.exists() ? $uid === auth.uid && (!data.exists() || data.child('person').val() === newData.child('person').val()) && root.child('space/invites/' + newData.child('code').val() + '/person').val() === newData.child('person').val() && (!root.child('space/invites/' + newData.child('code').val() + '/at').exists() || root.child('space/invites/' + newData.child('code').val() + '/at').val() > now - 86400000) && newData.parent().parent().parent().child('invites/' + newData.child('code').val() + '/usedBy').val() === auth.uid : root.child('space/live/devices/' + auth.uid).exists() && newData.parent().hasChildren())",
+            ".validate": "newData.parent().parent().parent().child('people/' + newData.child('person').val()).exists()"
+          }
+        }
+      },
+
+      // 코드를 아는 사람은 그 코드만 읽을 수 있고, 목록은 연결된 기기만 본다.
+      // 서버 관리자가 콘솔에서 person만 적어 만든 코드에는 at이 없고, 기한도 없다.
+      "invites": {
+        ".read": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+        ".write": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+        "$code": {
+          ".read": "auth != null",
+          ".validate": "root.child('space/people/' + newData.child('person').val()).exists() && (newData.child('at').val() === now || newData.child('at').val() === data.child('at').val())",
+          "usedBy": {
+            ".write": "auth != null && (!data.exists() || data.val() === auth.uid)",
+            ".validate": "newData.val() === auth.uid"
+          }
+        }
+      },
+
+      "records": {
+        ".read": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+        ".indexOn": "rev",
+        "$key": {
+          // rev는 지금까지의 번호보다 커야 한다. 그사이 다른 기기가 저장했다면 거절되고,
+          // 앱은 그것부터 받아 합친 뒤 다시 보낸다.
+          // 주인(owner)이 있는 기록은 주인만 고친다. 상대방은 공감(liked)만 표시할 수 있다.
+          // 지운 기록은 rev만 남긴다. 다른 기기도 지울 수 있게 하기 위해서다.
+          ".write": "auth != null && root.child('space/live/devices/' + auth.uid).exists() && newData.child('rev').val() > root.child('space/live/rev').val() && newData.child('rev').val() <= newData.parent().parent().child('live/rev').val() && (!data.child('data').exists() || !data.child('owner').exists() || data.child('owner').val() === root.child('space/live/devices/' + auth.uid + '/person').val() || (newData.child('owner').val() === data.child('owner').val() && newData.child('data').val() === data.child('data').val()))",
+          "data": { ".validate": "newData.isString() && newData.val().length <= 100000" }
+        }
+      },
+
+      // 오늘의 질문은 둘 다 답해야 열린다. records에는 답했다는 사실만 있고, 내용은 여기 있다.
+      "answers": {
+        "$question": {
+          ".read": "auth != null && data.hasChild(root.child('space/live/devices/' + auth.uid + '/person').val())",
+          "$person": {
+            "$id": {
+              ".write": "auth != null && root.child('space/live/devices/' + auth.uid).exists() && (!data.exists() || $person === root.child('space/live/devices/' + auth.uid + '/person').val())",
+              ".validate": "newData.isString() && newData.val().length <= 100000"
+            }
+          }
+        }
+      },
+
+      // 사진은 올리거나 지울 수만 있다. photoBytes를 크기만큼 함께 바꿔야 한다.
+      "photos": {
+        "$key": {
+          ".read": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+          ".write": "auth != null && root.child('space/live/devices/' + auth.uid).exists() && (newData.exists() ? !data.exists() && newData.parent().parent().child('photoBytes').val() === root.child('space/photoBytes').val() + newData.child('size').val() : newData.parent().parent().child('photoBytes').val() === root.child('space/photoBytes').val() - data.child('size').val())",
+          "size": { ".validate": "newData.val() === newData.parent().child('data').val().length" },
+          "data": { ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length <= 7000000" }
+        }
+      },
+      // 무료 데이터베이스(1GB)가 가득 차 기록까지 멈추지 않도록, 사진은 0.9GB까지만 받는다.
+      "photoBytes": {
+        ".write": "auth != null && root.child('space/live/devices/' + auth.uid).exists()",
+        ".validate": "newData.val() >= 0 && newData.val() <= 900000000"
+      }
+    }
+  }
+}

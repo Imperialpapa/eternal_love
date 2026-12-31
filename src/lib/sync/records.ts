@@ -50,26 +50,12 @@ function listOf(state: AppState, kind: string): SyncRecord[] {
   return state[kind as (typeof LIST_KEYS)[number]] as unknown as SyncRecord[];
 }
 
-/** PostgreSQL이 받지 못하는 글자(NUL, 반으로 잘린 이모지)를 뺀다. */
-const cleanText = (text: string) =>
-  text.replace(
-    /\0|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
-    ""
-  );
-
-export function toJson(value: unknown): string {
-  return JSON.stringify(value, (_, v) => (typeof v === "string" ? cleanText(v) : v));
-}
-
 /** JSON에 담기지 않는 값(undefined, NaN)은 null이나 없는 항목이 된다. */
 const isEmpty = (value: unknown) => value == null || Number.isNaN(value);
 
 /** 서버를 거쳐 온 값과 비교한다. JSON으로 바꾸면 같아지는 값은 같은 것으로 본다. */
 export function isSame(a: unknown, b: unknown): boolean {
   if (a === b || (isEmpty(a) && isEmpty(b))) return true;
-  if (typeof a === "string" && typeof b === "string") {
-    return cleanText(a) === cleanText(b);
-  }
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   const left = a as Record<string, unknown>;
