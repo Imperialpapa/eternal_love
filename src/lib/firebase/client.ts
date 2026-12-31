@@ -100,11 +100,13 @@ function renew({ refreshToken }: Session): Promise<Session | null> {
   return renewing;
 }
 
-/** 이 기기의 로그인. 없으면 null */
-async function getSession(mustRenew = false): Promise<Session | null> {
+/** 이 기기의 로그인. 없으면 null. expired는 서버가 더는 받아 주지 않는 로그인이다. */
+async function getSession(expired?: Session): Promise<Session | null> {
   const session = await loadSession();
   if (!session) return null;
-  return mustRenew || Date.now() > session.renewAt ? renew(session) : session;
+  const isOld =
+    Date.now() > session.renewAt || session.token === expired?.token;
+  return isOld ? renew(session) : session;
 }
 
 /** 이 기기의 계정이 없으면 만들고 그 id를 돌려준다. 이메일이나 비밀번호는 쓰지 않는다. */
@@ -133,6 +135,19 @@ function urlOf(
   return url;
 }
 
+/**
+ * 서버가 이 로그인을 받아 주는지. 만료된 로그인에도 규칙에 어긋난 요청과 똑같이 답하므로,
+ * 로그인만 하면 읽을 수 있는 곳을 읽어 보고 가린다.
+ */
+const isAccepted = (session: Session): Promise<boolean> =>
+  send(urlOf("ready", session)).then(
+    () => true,
+    (err: FirebaseError) => {
+      if (err.status !== 401) throw err;
+      return false;
+    }
+  );
+
 export async function request<T>(
   method: "GET" | "PUT" | "PATCH" | "DELETE",
   path: string,
@@ -151,16 +166,18 @@ export async function request<T>(
     const body = JSON.stringify(options.body ?? null);
     init = { method: "POST", body, keepalive: body.length < KEEPALIVE_CHARS };
   }
-  for (let retried = false; ; retried = true) {
-    const session = await getSession(retried);
+  let expired: Session | undefined;
+  for (;;) {
+    const session = await getSession(expired);
     if (!session) throw new FirebaseError(401, PERMISSION_DENIED);
     try {
       const url = urlOf(path, session, query);
       return (await send(url, init, options.timeout)) as T;
     } catch (err) {
-      // 휴대폰 시계가 틀리면 만료된 로그인을 쓰고 있을 수 있다. 갱신해서 한 번 더 보낸다.
-      const { status, message } = err as FirebaseError;
-      if (retried || status !== 401 || message === PERMISSION_DENIED) throw err;
+      // 휴대폰 시계를 돌려놓았다면 만료된 로그인을 쓰고 있을 수 있다. 새로 받아 한 번 더 보낸다.
+      const { status } = err as FirebaseError;
+      if (expired || status !== 401 || (await isAccepted(session))) throw err;
+      expired = session;
     }
   }
 }
