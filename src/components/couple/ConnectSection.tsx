@@ -415,6 +415,12 @@ function LeaveButton() {
               "Disconnect here without telling the server"
             )}
           </button>
+          <p className="text-xs leading-relaxed text-warmgray-500">
+            {t(
+              "이렇게 끊으면 서버의 기록은 지워지지 않고 남아요.",
+              "The copy on the server will stay there."
+            )}
+          </p>
         </>
       )}
     </div>

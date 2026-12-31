@@ -50,6 +50,11 @@ const lost = () =>
 
 /** SQL 함수가 보내는 오류(supabase/migrations) */
 const DATABASE_ERRORS: Record<string, () => string> = {
+  taken: () =>
+    t(
+      "이 서버에는 이미 공간이 있어요. 상대방이 먼저 만들었다면 초대 코드를 받아 연결해 주세요. 더는 열 수 없는 예전 공간이라면 README의 '공간 지우기'를 봐 주세요.",
+      "This server already has a space. If your partner made it, ask them for an invite code. If it's an old one that can't be opened any more, the README explains how to delete it (“공간 지우기”)."
+    ),
   bad_code: () =>
     t(
       "초대 코드가 맞지 않아요. 이미 썼거나 24시간이 지난 코드라면 새로 받아 주세요.",
@@ -89,7 +94,8 @@ function fromAuthError(error: AuthError): ServerError {
 }
 
 function fromDatabaseError(error: PostgrestError, status: number): ServerError {
-  if (status === 0) return offline();
+  // 0은 인터넷이 끊긴 것, 502부터는 서버가 쉬거나 잠깐 닿지 않는 것이다.
+  if (status === 0 || status >= 502) return offline();
   if (error.message === "not_connected") return lost();
   if (error.message === "full") {
     return new ServerError("full", () =>
@@ -163,15 +169,7 @@ async function signIn(): Promise<void> {
 
 export async function createCouple(me: string, partner: string): Promise<string> {
   await signIn();
-  return call<string>("create_couple", { me, partner }).catch((err) => {
-    if (!(err instanceof ServerError) || err.kind !== "full") throw err;
-    throw new ServerError("refused", () =>
-      t(
-        "이 서버에는 공간을 더 만들 수 없어요. 쓰지 않는 공간을 지우는 방법은 README에 있어요.",
-        "No more spaces can be created on this server. The README explains how to delete unused ones."
-      )
-    );
-  });
+  return call("create_couple", { me, partner });
 }
 
 export interface Invite {

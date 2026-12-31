@@ -174,8 +174,8 @@ export default function SettingsPage() {
         if (
           !window.confirm(
             t(
-              `${reason}\n\n서버에 알리지 않고 이 기기의 기록만 지울까요?`,
-              `${reason}\n\nDelete the records on this device without telling the server?`
+              `${reason}\n\n서버에 알리지 않고 이 기기의 기록만 지울까요? 서버의 기록은 그대로 남아요.`,
+              `${reason}\n\nDelete the records on this device without telling the server? The copy on the server will stay there.`
             )
           )
         ) {

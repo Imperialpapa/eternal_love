@@ -99,6 +99,47 @@ as $$
   end, false);
 $$;
 
+-- 그 사람 자리의 초대 코드를 새로 만든다. 먼저 있던 코드는 쓸 수 없게 된다.
+create or replace function private.make_invite(space_id uuid, for_person text)
+returns public.invites
+language plpgsql set search_path = ''
+as $$
+declare
+  -- 헷갈리는 0, O, 1, I를 뺀 32글자. 여덟 자리면 약 1조 가지다.
+  letters constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  random_bytes constant bytea := decode(replace(gen_random_uuid()::text, '-', ''), 'hex');
+  new_code text := '';
+  invite public.invites;
+  i int;
+begin
+  -- uuid의 7번째와 9번째 바이트는 일부가 정해져 있어 쓰지 않는다.
+  foreach i in array array[0, 1, 2, 3, 4, 5, 10, 11] loop
+    new_code := new_code
+      || substr(letters, (get_byte(random_bytes, i) & 31) + 1, 1);
+  end loop;
+
+  insert into public.invites (code, couple_id, person, expires_at)
+    values (new_code, space_id, for_person, now() + interval '1 day')
+    on conflict (couple_id, person)
+      do update set code = excluded.code, expires_at = excluded.expires_at, used_by = null
+    returning * into invite;
+  return invite;
+end;
+$$;
+
+-- 연결된 기기를 모두 잃어버려 초대 코드를 받을 곳이 없을 때, 서버 관리자가 SQL Editor에서 쓴다.
+--   select * from private.rescue_codes();
+create or replace function private.rescue_codes()
+returns table (nickname text, code text)
+language sql set search_path = ''
+as $$
+  select r.data->>'nickname', (private.make_invite(c.id, p.person)).code
+  from public.couples c
+  cross join unnest(c.people) as p (person)
+  left join public.records r
+    on r.couple_id = c.id and r.kind = 'users' and r.id = p.person;
+$$;
+
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant execute on function private.my_couple() to authenticated;
 
@@ -112,15 +153,16 @@ returns uuid
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  -- 주소를 아는 사람은 누구나 공간을 만들 수 있으므로 개수를 막아 둔다.
-  max_couples constant int := 3;
+  -- 앱 주소를 아는 사람은 누구나 이 함수를 부를 수 있다. 공간을 하나만 두면, 두 사람이
+  -- 연결한 뒤에는 다른 사람이 이 서버에 아무것도 저장할 수 없다.
+  max_couples constant int := 1;
   new_id uuid;
 begin
   -- 응답을 받지 못해 다시 부르거나, 상대방의 공간에 들어가다 만 기기일 수 있다.
   perform public.leave_couple();
 
   if (select count(*) from public.couples) >= max_couples then
-    raise exception 'full';
+    raise exception 'taken';
   end if;
   insert into public.couples (people) values (array[me, partner])
     returning id into new_id;
@@ -137,13 +179,8 @@ returns json
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  -- 헷갈리는 0, O, 1, I를 뺀 32글자. 여덟 자리면 약 1조 가지다.
-  letters constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  random_bytes constant bytea := decode(replace(gen_random_uuid()::text, '-', ''), 'hex');
   space public.couples;
   invite public.invites;
-  new_code text := '';
-  i int;
 begin
   select * into space from public.couples where id = private.my_couple();
   if not found then raise exception 'not_connected'; end if;
@@ -152,21 +189,9 @@ begin
   select * into invite from public.invites
     where couple_id = space.id and person = for_person
       and used_by is null and expires_at > now() + interval '1 hour';
-  if found and not renew then
-    return json_build_object('code', invite.code, 'expiresAt', invite.expires_at);
+  if not found or renew then
+    invite := private.make_invite(space.id, for_person);
   end if;
-
-  -- uuid의 7번째와 9번째 바이트는 일부가 정해져 있어 쓰지 않는다.
-  foreach i in array array[0, 1, 2, 3, 4, 5, 10, 11] loop
-    new_code := new_code
-      || substr(letters, (get_byte(random_bytes, i) & 31) + 1, 1);
-  end loop;
-
-  insert into public.invites (code, couple_id, person, expires_at)
-    values (new_code, space.id, for_person, now() + interval '1 day')
-    on conflict (couple_id, person)
-      do update set code = excluded.code, expires_at = excluded.expires_at, used_by = null
-    returning * into invite;
   return json_build_object('code', invite.code, 'expiresAt', invite.expires_at);
 end;
 $$;
@@ -322,10 +347,11 @@ returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  left_id uuid;
+  left_id constant uuid := private.my_couple();
 begin
-  delete from public.devices where user_id = (select auth.uid())
-    returning couple_id into left_id;
+  -- 두 기기가 동시에 끊으면 서로를 남은 기기로 보고 기록을 남겨 두게 되므로 한 줄로 세운다.
+  perform 1 from public.couples where id = left_id for update;
+  delete from public.devices where user_id = (select auth.uid());
   delete from public.couples c where c.id = left_id
     and not exists (select 1 from public.devices where couple_id = left_id);
   update public.couples set rev = rev + 1 where id = left_id;
