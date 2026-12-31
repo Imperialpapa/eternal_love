@@ -1,3 +1,5 @@
+import { t } from "@/lib/language";
+
 /** 앱이 놓인 하위 경로. GitHub Pages에서는 "/eternal_love", 그 밖에는 "". */
 export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -17,7 +19,12 @@ export function isInstalledApp(): boolean {
 }
 
 export function confirmDelete(title: string): boolean {
-  return window.confirm(`'${title}' 항목을 삭제할까요?\n삭제하면 되돌릴 수 없어요.`);
+  return window.confirm(
+    t(
+      `'${title}' 항목을 삭제할까요?\n삭제하면 되돌릴 수 없어요.`,
+      `Delete “${title}”?\nThis can't be undone.`
+    )
+  );
 }
 
 /** 파일로 저장하고, 사용자가 취소하지 않았으면 true를 돌려준다. */

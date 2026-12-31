@@ -13,17 +13,18 @@ import {
 } from "lucide-react";
 import { EmptyHint } from "@/components/ui/EmptyHint";
 import { confirmDelete } from "@/lib/browser";
+import { t } from "@/lib/language";
 import { useAppStore } from "@/lib/store";
 import { cn, computeSettlement, formatKRW, getTodayStr } from "@/lib/utils";
 import type { ExpenseCategory } from "@/types/domain";
 
-const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
-  date: "데이트",
-  food: "식비",
-  travel: "여행",
-  living: "생활비",
-  gift: "선물",
-  etc: "기타",
+const EXPENSE_LABELS: Record<ExpenseCategory, () => string> = {
+  date: () => t("데이트", "Dates"),
+  food: () => t("식비", "Food"),
+  travel: () => t("여행", "Travel"),
+  living: () => t("생활비", "Household"),
+  gift: () => t("선물", "Gifts"),
+  etc: () => t("기타", "Other"),
 };
 
 type LivingTab = "expenses" | "todos" | "notes";
@@ -88,19 +89,30 @@ export default function LivingPage() {
     <div className="space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-rosewood-500">
-          Shared Living · 공동 생활
+          {t("Shared Living · 공동 생활", "Shared Living")}
         </p>
         <h1 className="mt-1 font-serif text-2xl font-bold text-warmgray-900">
-          투명하고 편안한 두 사람의 생활 관리
+          {t(
+            "투명하고 편안한 두 사람의 생활 관리",
+            "Everyday life for two, open and easy"
+          )}
         </h1>
       </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { id: "expenses", label: "공동 지출 & 정산", icon: Wallet },
-          { id: "todos", label: "함께 할 일", icon: CheckSquare },
-          { id: "notes", label: "공동 메모", icon: StickyNote },
+          {
+            id: "expenses",
+            label: t("공동 지출 & 정산", "Shared expenses"),
+            icon: Wallet,
+          },
+          { id: "todos", label: t("함께 할 일", "To-dos"), icon: CheckSquare },
+          {
+            id: "notes",
+            label: t("공동 메모", "Shared notes"),
+            icon: StickyNote,
+          },
         ].map((item) => {
           const Icon = item.icon;
           return (
@@ -128,7 +140,7 @@ export default function LivingPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="card-surface p-5">
               <p className="text-xs font-semibold text-warmgray-500">
-                누적 공동 지출
+                {t("누적 공동 지출", "Shared expenses so far")}
               </p>
               <p className="mt-1.5 text-2xl font-bold text-warmgray-900">
                 {formatKRW(settlement.totalAmount)}
@@ -141,34 +153,40 @@ export default function LivingPage() {
 
             <div className="card-surface p-5">
               <p className="text-xs font-semibold text-warmgray-500">
-                미정산 금액 합계
+                {t("미정산 금액 합계", "Not settled yet")}
               </p>
               <p className="mt-1.5 text-2xl font-bold text-amber-700">
                 {formatKRW(settlement.unsettledAmount)}
               </p>
               <p className="mt-1 text-xs text-warmgray-500">
-                미정산 {state.expenses.filter((e) => !e.isSettled).length}건
+                {t("미정산", "Open:")}{" "}
+                {state.expenses.filter((e) => !e.isSettled).length}
+                {t("건", "")}
               </p>
             </div>
 
             <div className="rounded-3xl border border-rosewood-200 bg-gradient-to-br from-rosewood-50 to-cream-50 p-5 flex flex-col justify-between">
               <div>
                 <p className="text-xs font-semibold text-rosewood-600">
-                  자동 정산 가이드
+                  {t("자동 정산 가이드", "How to settle up")}
                 </p>
                 {settlement.transferAmount > 0 &&
                 transferFromUser &&
                 transferToUser ? (
                   <p className="mt-1.5 text-base font-bold text-warmgray-900">
                     {transferFromUser.avatarEmoji} {transferFromUser.nickname} →{" "}
-                    {transferToUser.avatarEmoji} {transferToUser.nickname}님께{" "}
+                    {transferToUser.avatarEmoji} {transferToUser.nickname}
+                    {t("님께", "")}{" "}
                     <span className="text-rosewood-600">
                       {formatKRW(settlement.transferAmount)}
                     </span>
                   </p>
                 ) : (
                   <p className="mt-1.5 text-base font-bold text-sage-600">
-                    모든 공동 지출이 깔끔하게 정산되었어요 ✨
+                    {t(
+                      "모든 공동 지출이 깔끔하게 정산되었어요 ✨",
+                      "All shared expenses are settled ✨"
+                    )}
                   </p>
                 )}
               </div>
@@ -176,13 +194,16 @@ export default function LivingPage() {
                 <button
                   onClick={() =>
                     window.confirm(
-                      "정산 대기 중인 지출을 모두 정산 완료로 바꿀까요?"
+                      t(
+                        "정산 대기 중인 지출을 모두 정산 완료로 바꿀까요?",
+                        "Mark all open expenses as settled?"
+                      )
                     ) && settleAllExpenses()
                   }
                   className="mt-3 btn-primary text-xs py-2"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  전체 정산 완료 처리
+                  {t("전체 정산 완료 처리", "Mark all as settled")}
                 </button>
               )}
             </div>
@@ -192,7 +213,9 @@ export default function LivingPage() {
             {/* Expense List */}
             <div className="lg:col-span-7 space-y-2.5">
               {state.expenses.length === 0 && (
-                <EmptyHint>아직 기록한 지출이 없어요.</EmptyHint>
+                <EmptyHint>
+                  {t("아직 기록한 지출이 없어요.", "No expenses yet.")}
+                </EmptyHint>
               )}
               {state.expenses.map((exp) => {
                 const payer =
@@ -205,11 +228,11 @@ export default function LivingPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="pill-badge bg-cream-100 text-warmgray-700">
-                          {EXPENSE_LABELS[exp.category]}
+                          {EXPENSE_LABELS[exp.category]()}
                         </span>
                         <span className="text-xs text-warmgray-500">
-                          {exp.date} · 결제: {payer.avatarEmoji}{" "}
-                          {payer.nickname}
+                          {exp.date} · {t("결제", "Paid by")}:{" "}
+                          {payer.avatarEmoji} {payer.nickname}
                         </span>
                       </div>
                       <p className="mt-1 text-sm font-bold text-warmgray-900">
@@ -234,13 +257,18 @@ export default function LivingPage() {
                               : "bg-amber-100 text-amber-800 hover:bg-amber-200"
                           )}
                         >
-                          {exp.isSettled ? "정산 완료" : "정산 대기"}
+                          {exp.isSettled
+                            ? t("정산 완료", "Settled")
+                            : t("정산 대기", "Not settled")}
                         </button>
                         <button
                           onClick={() =>
                             confirmDelete(exp.title) && deleteExpense(exp.id)
                           }
-                          aria-label={`${exp.title} 삭제`}
+                          aria-label={t(
+                            `${exp.title} 삭제`,
+                            `Delete ${exp.title}`
+                          )}
                           className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -274,18 +302,21 @@ export default function LivingPage() {
               className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
             >
               <h2 className="text-base font-bold text-warmgray-900">
-                공동 지출 기록
+                {t("공동 지출 기록", "Add a shared expense")}
               </h2>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  지출 내역
+                  {t("지출 내역", "What for")}
                 </label>
                 <input
                   type="text"
                   required
                   value={expTitle}
                   onChange={(e) => setExpTitle(e.target.value)}
-                  placeholder="예: 주말 성수동 디너"
+                  placeholder={t(
+                    "예: 주말 성수동 디너",
+                    "e.g. Dinner in Seongsu"
+                  )}
                   className="input-field mt-1"
                 />
               </div>
@@ -293,7 +324,7 @@ export default function LivingPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    금액 (원)
+                    {t("금액 (원)", "Amount (₩)")}
                   </label>
                   <input
                     type="number"
@@ -307,7 +338,7 @@ export default function LivingPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    카테고리
+                    {t("카테고리", "Category")}
                   </label>
                   <select
                     value={expCategory}
@@ -319,7 +350,7 @@ export default function LivingPage() {
                     {(Object.keys(EXPENSE_LABELS) as ExpenseCategory[]).map(
                       (c) => (
                         <option key={c} value={c}>
-                          {EXPENSE_LABELS[c]}
+                          {EXPENSE_LABELS[c]()}
                         </option>
                       )
                     )}
@@ -330,7 +361,7 @@ export default function LivingPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    결제한 사람
+                    {t("결제한 사람", "Paid by")}
                   </label>
                   <select
                     value={expPayerId}
@@ -346,16 +377,20 @@ export default function LivingPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    분담 비율
+                    {t("분담 비율", "Split")}
                   </label>
                   <select
                     value={expSplitRatio}
                     onChange={(e) => setExpSplitRatio(Number(e.target.value))}
                     className="input-field mt-1"
                   >
-                    <option value={0.5}>50 : 50 반반</option>
-                    <option value={0.7}>결제자 70% : 30%</option>
-                    <option value={1}>결제자 전액 부담</option>
+                    <option value={0.5}>{t("반반", "50 : 50")}</option>
+                    <option value={0.7}>
+                      {t("결제자 70%", "Payer 70%")}
+                    </option>
+                    <option value={1}>
+                      {t("결제자 전액", "Payer 100%")}
+                    </option>
                   </select>
                 </div>
               </div>
@@ -363,7 +398,7 @@ export default function LivingPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    날짜
+                    {t("날짜", "Date")}
                   </label>
                   <input
                     type="date"
@@ -375,20 +410,20 @@ export default function LivingPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-warmgray-600">
-                    메모
+                    {t("메모", "Note")}
                   </label>
                   <input
                     type="text"
                     value={expMemo}
                     onChange={(e) => setExpMemo(e.target.value)}
-                    placeholder="선택 사항"
+                    placeholder={t("선택 사항", "Optional")}
                     className="input-field mt-1"
                   />
                 </div>
               </div>
 
               <button type="submit" className="btn-primary w-full">
-                <Plus className="h-4 w-4" /> 지출 추가
+                <Plus className="h-4 w-4" /> {t("지출 추가", "Add expense")}
               </button>
             </form>
           </div>
@@ -400,15 +435,21 @@ export default function LivingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-2.5">
             {state.todos.length === 0 && (
-              <EmptyHint>아직 등록한 할 일이 없어요.</EmptyHint>
+              <EmptyHint>
+                {t("아직 등록한 할 일이 없어요.", "No to-dos yet.")}
+              </EmptyHint>
             )}
             {state.todos.map((todo) => {
               const assigneeLabel =
                 todo.assigneeId === "both"
-                  ? "💑 함께"
+                  ? t("💑 함께", "💑 Together")
                   : (() => {
-                      const u = state.users.find((x) => x.id === todo.assigneeId);
-                      return u ? `${u.avatarEmoji} ${u.nickname}` : "함께";
+                      const u = state.users.find(
+                        (x) => x.id === todo.assigneeId
+                      );
+                      return u
+                        ? `${u.avatarEmoji} ${u.nickname}`
+                        : t("함께", "Together");
                     })();
               return (
                 <div
@@ -434,14 +475,20 @@ export default function LivingPage() {
                         {todo.title}
                       </p>
                       <p className="text-xs text-warmgray-500">
-                        담당: {assigneeLabel}
-                        {todo.dueDate && ` · 마감 ${todo.dueDate}`}
+                        {t("담당", "Who")}: {assigneeLabel}
+                        {todo.dueDate &&
+                          t(
+                            ` · 마감 ${todo.dueDate}`,
+                            ` · Due ${todo.dueDate}`
+                          )}
                       </p>
                     </div>
                   </button>
                   <button
-                    onClick={() => confirmDelete(todo.title) && deleteTodo(todo.id)}
-                    aria-label={`${todo.title} 삭제`}
+                    onClick={() =>
+                      confirmDelete(todo.title) && deleteTodo(todo.id)
+                    }
+                    aria-label={t(`${todo.title} 삭제`, `Delete ${todo.title}`)}
                     className="p-1.5 text-warmgray-400 hover:text-rosewood-600"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -465,32 +512,35 @@ export default function LivingPage() {
             className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
           >
             <h2 className="text-base font-bold text-warmgray-900">
-              함께 할 일 추가
+              {t("함께 할 일 추가", "Add a to-do")}
             </h2>
             <div>
               <label className="text-xs font-semibold text-warmgray-600">
-                할 일 내용
+                {t("할 일 내용", "To-do")}
               </label>
               <input
                 type="text"
                 required
                 value={todoTitle}
                 onChange={(e) => setTodoTitle(e.target.value)}
-                placeholder="예: 주말 장보기 목록 정리"
+                placeholder={t(
+                  "예: 주말 장보기 목록 정리",
+                  "e.g. Weekend groceries"
+                )}
                 className="input-field mt-1"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  담당자
+                  {t("담당자", "Who")}
                 </label>
                 <select
                   value={todoAssignee}
                   onChange={(e) => setTodoAssignee(e.target.value)}
                   className="input-field mt-1"
                 >
-                  <option value="both">💑 함께</option>
+                  <option value="both">{t("💑 함께", "💑 Together")}</option>
                   {state.users.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.avatarEmoji} {u.nickname}
@@ -500,7 +550,7 @@ export default function LivingPage() {
               </div>
               <div>
                 <label className="text-xs font-semibold text-warmgray-600">
-                  목표일
+                  {t("목표일", "Due date")}
                 </label>
                 <input
                   type="date"
@@ -511,7 +561,7 @@ export default function LivingPage() {
               </div>
             </div>
             <button type="submit" className="btn-primary w-full">
-              <Plus className="h-4 w-4" /> 할 일 등록
+              <Plus className="h-4 w-4" /> {t("할 일 등록", "Add to-do")}
             </button>
           </form>
         </div>
@@ -522,7 +572,9 @@ export default function LivingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 h-fit">
             {sortedNotes.length === 0 && (
-              <EmptyHint>아직 공동 메모가 없어요.</EmptyHint>
+              <EmptyHint>
+                {t("아직 공동 메모가 없어요.", "No shared notes yet.")}
+              </EmptyHint>
             )}
             {sortedNotes.map((note) => {
               const author =
@@ -549,7 +601,7 @@ export default function LivingPage() {
                               ? "text-rosewood-500"
                               : "text-warmgray-400 hover:text-warmgray-700"
                           )}
-                          title="상단 고정"
+                          title={t("상단 고정", "Pin to top")}
                         >
                           <Pin className="h-3.5 w-3.5" />
                         </button>
@@ -557,7 +609,10 @@ export default function LivingPage() {
                           onClick={() =>
                             confirmDelete(note.title) && deleteNote(note.id)
                           }
-                          aria-label={`${note.title} 삭제`}
+                          aria-label={t(
+                            `${note.title} 삭제`,
+                            `Delete ${note.title}`
+                          )}
                           className="rounded-lg p-1.5 text-warmgray-400 hover:text-rosewood-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -569,7 +624,7 @@ export default function LivingPage() {
                     </p>
                   </div>
                   <p className="text-[11px] text-warmgray-400">
-                    작성: {author.avatarEmoji} {author.nickname}
+                    {t("작성", "By")}: {author.avatarEmoji} {author.nickname}
                   </p>
                 </div>
               );
@@ -586,14 +641,17 @@ export default function LivingPage() {
             className="card-surface p-5 lg:col-span-5 space-y-3.5 h-fit"
           >
             <h2 className="text-base font-bold text-warmgray-900">
-              새 공동 메모 작성
+              {t("새 공동 메모 작성", "Write a shared note")}
             </h2>
             <input
               type="text"
               required
               value={noteTitle}
               onChange={(e) => setNoteTitle(e.target.value)}
-              placeholder="메모 제목 (예: 주말 장보기 리스트)"
+              placeholder={t(
+                "제목 (예: 장보기 목록)",
+                "Title (e.g. Shopping list)"
+              )}
               className="input-field"
             />
             <textarea
@@ -601,11 +659,14 @@ export default function LivingPage() {
               required
               value={noteContent}
               onChange={(e) => setNoteContent(e.target.value)}
-              placeholder="함께 기억할 내용을 자유롭게 적어보세요..."
+              placeholder={t(
+                "함께 기억할 내용을 자유롭게 적어보세요...",
+                "Write anything you both want to remember..."
+              )}
               className="input-field resize-none"
             />
             <button type="submit" className="btn-primary w-full">
-              <Plus className="h-4 w-4" /> 메모 저장
+              <Plus className="h-4 w-4" /> {t("메모 저장", "Save note")}
             </button>
           </form>
         </div>
